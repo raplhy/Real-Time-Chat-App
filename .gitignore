@@ -53,3 +53,6 @@ __pycache__/
 *$py.class
 .pytest_cache/
 /validate_*.py
+
+.agent/
+.agents/

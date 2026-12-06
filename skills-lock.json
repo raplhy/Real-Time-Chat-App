@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "api-design-principles": {
+      "commit": "c191c42cb7eb0fdfc07d6492baf7d40dc88f8526",
+      "computedHash": "8bd5a945f62b54498317b6e8c2e8c6851d9099eac016af740a7e0ab65e1e130e",
+      "skillPath": "skills/api-design-principles/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "nodejs-backend-patterns": {
+      "commit": "c191c42cb7eb0fdfc07d6492baf7d40dc88f8526",
+      "computedHash": "2d3428db9a1168be679cf52d4182d89e89087f3dd672fcb79f7ba6033d1f5473",
+      "skillPath": "skills/nodejs-backend-patterns/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
