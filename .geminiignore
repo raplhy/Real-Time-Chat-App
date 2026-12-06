@@ -1,0 +1,58 @@
+# PulseChat Gemini CLI Context Filter (.geminiignore)
+# Excludes dependencies, lockfiles, build outputs, real secrets, caches, and OS clutter
+# while keeping all canonical docs, .env.example templates, configs, and source/test code readable.
+
+# 1. Dependencies, lockfiles, and build artifacts
+node_modules/
+dist/
+dist-ssr/
+server/dist/
+client/dist/
+client/dist-ssr/
+*.tsbuildinfo
+package-lock.json
+server/package-lock.json
+client/package-lock.json
+
+# 2. Secret protection with explicit template exceptions
+.env
+.env.*
+server/.env
+server/.env.*
+client/.env
+client/.env.*
+!.env.example
+!server/.env.example
+!client/.env.example
+!**/.env.example
+
+# 3. Caches, logs, OS/editor clutter, and temporary audit artifacts
+coverage/
+.vitest/
+.vite/
+.cache/
+*.lcov
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+*.pid
+*.seed
+*.pid.lock
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+/validate_*.py

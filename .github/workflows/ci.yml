@@ -1,0 +1,105 @@
+name: PulseChat CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server (Typecheck, Build, Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check server package scaffold
+        id: check
+        shell: bash
+        run: |
+          if [ -f server/package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "server/package.json not found yet (Pre-Sprint 1); skipping server CI checks."
+          fi
+
+      - name: Setup Node.js 20
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies
+        if: steps.check.outputs.exists == 'true'
+        working-directory: server
+        run: npm ci
+
+      - name: Typecheck server
+        if: steps.check.outputs.exists == 'true'
+        run: npm --prefix server run typecheck
+
+      - name: Build server
+        if: steps.check.outputs.exists == 'true'
+        run: npm --prefix server run build
+
+      - name: Run server Vitest suite (mongodb-memory-server)
+        if: steps.check.outputs.exists == 'true'
+        env:
+          NODE_ENV: test
+        run: npm --prefix server test
+
+  client:
+    name: Client (Typecheck, Build, Vitest)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check client package scaffold
+        id: check
+        shell: bash
+        run: |
+          if [ -f client/package.json ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "client/package.json not found yet (Pre-Sprint 1); skipping client CI checks."
+          fi
+
+      - name: Setup Node.js 20
+        if: steps.check.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install client dependencies
+        if: steps.check.outputs.exists == 'true'
+        working-directory: client
+        run: npm ci
+
+      - name: Typecheck client
+        if: steps.check.outputs.exists == 'true'
+        run: npm --prefix client run typecheck
+
+      - name: Build client
+        if: steps.check.outputs.exists == 'true'
+        run: npm --prefix client run build
+
+      - name: Run client Vitest suite
+        if: steps.check.outputs.exists == 'true'
+        run: npm --prefix client test
