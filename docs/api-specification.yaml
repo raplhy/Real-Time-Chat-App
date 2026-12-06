@@ -1,0 +1,1284 @@
+openapi: 3.0.3
+info:
+  title: PulseChat REST API Specification
+  version: 1.0.0
+  description: |
+    Authoritative OpenAPI 3.0.3 HTTP REST contract for **PulseChat** — a real-time
+    MERN + Socket.io public-room chat application deployed as a static React 18 + Vite
+    SPA on Vercel (`client/`) communicating with a single-instance Node.js 20+ Express 4
+    and Socket.io 4 server on Render (`server/`) backed by MongoDB Atlas M0.
+
+    ### Transport Boundary (REST vs. Socket.io)
+    HTTP REST strictly owns stateless authentication, liveness checks, public room
+    discovery/creation, and composite-cursor message history/backfill reads. All
+    low-latency room membership mutations (`room:join`, `room:leave`), idempotent
+    message writes (`message:send` with MongoDB `E11000` `(roomId, clientMessageId)`
+    deduplication), live room fan-out (`message:new`), multi-tab deduplicated presence
+    (`presence:room_users`, `room:presence_count`), and authoritative `4000ms` TTL
+    typing indicators (`typing:start`, `typing:stop`, `typing:update`) execute over
+    Socket.io v4 (documented in the top-level `x-socketio-contract` extension).
+
+    Unauthorized REST routes (such as REST logout, token refresh, HTTP message POST,
+    profile updates, private rooms, 1:1 DMs, file uploads, read receipts, or search)
+    are intentionally excluded.
+
+    ### Security, Payload, and CORS Guardrails
+    - **JWT Storage & Auth:** HS256 JWTs (`24h` TTL, `{ sub }` claim, `JWT_SECRET.length >= 32`)
+      are stored strictly in browser `sessionStorage` under key `pulsechat_token` (never
+      `localStorage`, never cookies) for tab-isolated multi-account demos and sent via
+      `Authorization: Bearer <token>`.
+    - **Payload Cap:** Express enforces `express.json({ limit: '16kb' })` on all JSON
+      request bodies; Socket.io enforces matching `maxHttpBufferSize: 16 * 1024` (`16kb`).
+    - **CORS Allowlist:** Both Express and Socket.io share the comma-separated
+      `CLIENT_ORIGIN` allowlist (`GET`, `POST`, `OPTIONS`; headers `Content-Type`,
+      `Authorization`). Wildcard `*` is rejected at startup when `NODE_ENV === 'production'`.
+    - **HTTP Hardening:** `helmet` enforces `Content-Security-Policy: default-src 'none'`
+      and `X-Content-Type-Options: nosniff`; `app.set('trust proxy', 1)` is active in
+      production for accurate Render reverse-proxy IP rate limiting.
+    - **Plain-Text XSS Sanitization:** User-supplied text strips ASCII control characters
+      `[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]` on the server (`sanitizeText`) without
+      HTML-entity-encoding into MongoDB.
+
+servers:
+  - url: http://localhost:5000
+    description: Local Express + Socket.io development server
+  - url: https://<your-api>.onrender.com
+    description: Production Render Web Service placeholder (replace <your-api> with deployed service slug)
+
+tags:
+  - name: Health
+    description: Process liveness and MongoDB connectivity checks used by Render health probes.
+  - name: Auth
+    description: User registration, password login, gated demo quick-login, and session hydration.
+  - name: Rooms
+    description: Public channel listing (pinned defaults + recent activity) and public room creation.
+  - name: Messages
+    description: Composite-cursor backward history pagination and forward reconnect/re-entry backfill.
+
+paths:
+  /api/health:
+    get:
+      tags:
+        - Health
+      operationId: getHealth
+      summary: Server liveness and MongoDB connectivity check
+      description: |
+        Public health probe for Render (`Health Check Path: /api/health`) and local smoke
+        checks. Returns `200` when Mongoose reports an active connection and `503` when
+        MongoDB is disconnected. Responses carry Helmet headers
+        (`Content-Security-Policy: default-src 'none'`, `X-Content-Type-Options: nosniff`).
+
+        **Rate Limit:** Global API limiter (`120 requests / 1 minute` per IP).
+      security: []
+      responses:
+        '200':
+          description: Service is healthy and connected to MongoDB.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthOkResponse'
+              example:
+                status: ok
+                db: connected
+                uptimeSec: 142
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '503':
+          description: Service is running but MongoDB is currently disconnected.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthDegradedResponse'
+              example:
+                status: degraded
+                db: disconnected
+
+  /api/auth/register:
+    post:
+      tags:
+        - Auth
+      operationId: registerUser
+      summary: Register a new user account
+      description: |
+        Creates a new user account, hashes the password with `bcryptjs` (cost `12`),
+        normalizes `email` and `usernameLower` for case-insensitive uniqueness, assigns
+        a deterministic WCAG-verified `avatarColor`, signs an HS256 JWT (`24h` TTL),
+        and returns `{ token, user }`.
+
+        **Rate Limit:** `15 requests / 15 minutes` per IP (`authLimiter`) + global
+        API limiter (`120 requests / 1 minute` per IP).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              username: Jane_Dev
+              email: jane@example.com
+              password: Password123
+      responses:
+        '201':
+          description: User created and authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              example:
+                token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2NzUzMDFhMjliNGM1ZDZlN2Y4OTAxMjMiLCJpYXQiOjE3OTY2ODgwMDAsImV4cCI6MTc5Njc3NDQwMH0.signature
+                user:
+                  id: 675301a29b4c5d6e7f890123
+                  username: Jane_Dev
+                  email: jane@example.com
+                  avatarColor: '#7C3AED'
+                  isDemo: false
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          description: Email or case-insensitive username is already registered.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                duplicateAccount:
+                  $ref: '#/components/examples/ConflictUserExistsError'
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/auth/login:
+    post:
+      tags:
+        - Auth
+      operationId: loginUser
+      summary: Authenticate an existing user with email and password
+      description: |
+        Verifies credentials using constant-time `bcryptjs` comparison. Returns a
+        generic `401 AUTH_INVALID` message (`"Invalid email or password"`) for both
+        unknown emails and wrong passwords to prevent account enumeration.
+
+        **Rate Limit:** `15 requests / 15 minutes` per IP (`authLimiter`) + global
+        API limiter (`120 requests / 1 minute` per IP).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              email: jane@example.com
+              password: Password123
+      responses:
+        '200':
+          description: Authentication succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              example:
+                token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2NzUzMDFhMjliNGM1ZDZlN2Y4OTAxMjMiLCJpYXQiOjE3OTY2ODgwMDAsImV4cCI6MTc5Njc3NDQwMH0.signature
+                user:
+                  id: 675301a29b4c5d6e7f890123
+                  username: Jane_Dev
+                  email: jane@example.com
+                  avatarColor: '#7C3AED'
+                  isDemo: false
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          description: Invalid email or password.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                invalidCredentials:
+                  $ref: '#/components/examples/AuthInvalidLoginError'
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/auth/demo:
+    post:
+      tags:
+        - Auth
+      operationId: demoLogin
+      summary: Sign in as a seeded portfolio demo account (Alex or Maya)
+      description: |
+        Issues an HS256 JWT (`24h` TTL) for one of the two seeded `isDemo: true` accounts
+        (`alex` or `maya`) so evaluators can open two normal browser tabs side-by-side
+        using tab-isolated `sessionStorage` without hardcoding demo passwords in client
+        source. Gated by server environment variable `ENABLE_DEMO_LOGIN` (default `true`);
+        returns `403` when disabled.
+
+        **Rate Limit:** `30 requests / 15 minutes` per IP (`demoLimiter`) + global
+        API limiter (`120 requests / 1 minute` per IP).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DemoLoginRequest'
+            examples:
+              alex:
+                summary: Demo Account Alex
+                value:
+                  account: alex
+              maya:
+                summary: Demo Account Maya
+                value:
+                  account: maya
+      responses:
+        '200':
+          description: Demo account sign-in succeeded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+              examples:
+                alex:
+                  summary: Signed in as Alex
+                  value:
+                    token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2NzUzMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpYXQiOjE3OTY2ODgwMDAsImV4cCI6MTc5Njc3NDQwMH0.signature
+                    user:
+                      id: '675300000000000000000001'
+                      username: Alex
+                      email: alex@demo.pulsechat.dev
+                      avatarColor: '#0D9488'
+                      isDemo: true
+                maya:
+                  summary: Signed in as Maya
+                  value:
+                    token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiI2NzUzMDAwMDAwMDAwMDAwMDAwMDAwMDIiLCJpYXQiOjE3OTY2ODgwMDAsImV4cCI6MTc5Njc3NDQwMH0.signature
+                    user:
+                      id: '675300000000000000000002'
+                      username: Maya
+                      email: maya@demo.pulsechat.dev
+                      avatarColor: '#2563EB'
+                      isDemo: true
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '403':
+          $ref: '#/components/responses/ForbiddenDemoError'
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/auth/me:
+    get:
+      tags:
+        - Auth
+      operationId: getCurrentUser
+      summary: Hydrate the currently authenticated user session
+      description: |
+        Validates the Bearer JWT from `sessionStorage['pulsechat_token']` on page reload
+        and performs a `.lean()` MongoDB existence lookup for `payload.sub`. Rejects
+        missing tokens (`AUTH_REQUIRED`), expired tokens (`AUTH_EXPIRED`), tampered
+        tokens (`AUTH_INVALID`), and valid unexpired tokens whose user document has been
+        deleted (`AUTH_INVALID` — Review Focus #3).
+
+        **Rate Limit:** Global API limiter (`120 requests / 1 minute` per IP).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Active user session hydrated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUserResponse'
+              example:
+                user:
+                  id: '675300000000000000000001'
+                  username: Alex
+                  email: alex@demo.pulsechat.dev
+                  avatarColor: '#0D9488'
+                  isDemo: true
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/rooms:
+    get:
+      tags:
+        - Rooms
+      operationId: listRooms
+      summary: List all public chat rooms with live online counts
+      description: |
+        Returns all public rooms sorted via the MongoDB compound index
+        `{ sortOrder: 1, lastMessageAt: -1, createdAt: 1 }` using `.lean()`. Seeded
+        default rooms stay permanently pinned at the top in fixed order (`#general`,
+        `#random`, `#engineering`), followed by user-created rooms ordered by most
+        recent activity. Live `onlineCount` values are injected from the server's
+        in-memory `PresenceStore`. Clients auto-select `slug === 'general'` (falling
+        back to `rooms[0]`).
+
+        **Rate Limit:** Global API limiter (`120 requests / 1 minute` per IP).
+      security:
+        - BearerAuth: []
+      responses:
+        '200':
+          description: Ordered list of public rooms with live online presence counts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomsListResponse'
+              example:
+                rooms:
+                  - id: '675300000000000000000101'
+                    name: General
+                    slug: general
+                    description: Team-wide updates and everyday conversation
+                    isDefault: true
+                    onlineCount: 2
+                    lastMessageAt: '2026-12-07T14:03:12.450Z'
+                    createdAt: '2026-12-07T00:00:00.000Z'
+                  - id: '675300000000000000000102'
+                    name: Random
+                    slug: random
+                    description: Off-topic banter, links, and breaks
+                    isDefault: true
+                    onlineCount: 1
+                    lastMessageAt: '2026-12-07T00:00:01.000Z'
+                    createdAt: '2026-12-07T00:00:01.000Z'
+                  - id: '675300000000000000000103'
+                    name: Engineering
+                    slug: engineering
+                    description: Architecture, code reviews, and incident debugging
+                    isDefault: true
+                    onlineCount: 0
+                    lastMessageAt: '2026-12-07T00:00:02.000Z'
+                    createdAt: '2026-12-07T00:00:02.000Z'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+    post:
+      tags:
+        - Rooms
+      operationId: createRoom
+      summary: Create a new public chat room
+      description: |
+        Validates and sanitizes `name` (`sanitizeText(name, { allowNewlines: false })`,
+        `2–32` chars) and optional `description` (`0–160` chars), derives a unique
+        lowercase hyphenated `slug` (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), persists the room
+        with `isDefault: false` and internal `sortOrder: 100`, and broadcasts
+        `room:created` (`{ room: RoomDTO }`) to all authenticated Socket.io clients via
+        `io.emit`. Control-character-only or whitespace-only names are rejected with
+        `400 VALIDATION_ERROR` (Review Focus #1).
+
+        **Rate Limit:** `5 requests / 10 minutes` keyed by `req.user?.id ?? req.ip`
+        (`createRoomLimiter`) + global API limiter (`120 requests / 1 minute` per IP).
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoomRequest'
+            example:
+              name: Design Critique
+              description: UI feedback and dark-mode contrast checks
+      responses:
+        '201':
+          description: Public room created and broadcast via `room:created`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RoomResponse'
+              example:
+                room:
+                  id: 675302b49b4c5d6e7f890205
+                  name: Design Critique
+                  slug: design-critique
+                  description: UI feedback and dark-mode contrast checks
+                  isDefault: false
+                  onlineCount: 0
+                  lastMessageAt: null
+                  createdAt: '2026-12-08T10:15:00.000Z'
+        '400':
+          description: Validation error (invalid length, empty slug, or control-char/whitespace-only name).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                controlCharRoomName:
+                  $ref: '#/components/examples/ValidationErrorControlCharRoomName'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          description: A room with the derived slug already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                duplicateSlug:
+                  $ref: '#/components/examples/ConflictRoomSlugError'
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /api/rooms/{roomId}/messages:
+    get:
+      tags:
+        - Messages
+      operationId: getRoomMessages
+      summary: Fetch paginated message history or missed-message backfill for a room
+      description: |
+        Reads messages for a public room using composite keyset cursor pagination
+        against the MongoDB compound index `{ roomId: 1, createdAt: -1, _id: -1 }`
+        with `.lean()` (never MongoDB `.skip()`). Tie-breaks identical-millisecond
+        `createdAt` boundaries deterministically on `_id` (Review Focus #4).
+
+        ### Query Modes
+        1. **Initial Load** (no cursor): returns the newest `limit` messages sorted
+           ascending (oldest to newest). `nextCursor` is `messages[0].cursor` when
+           `hasMore === true`, or `null` when `hasMore === false`.
+        2. **Backward History** (`beforeCursor`): returns up to `limit` messages
+           strictly older than `beforeCursor`, sorted ascending. `nextCursor` is
+           `messages[0].cursor` when `hasMore === true`, or `null` when `hasMore === false`.
+        3. **Forward Backfill** (`afterCursor`, used for reconnect sync and initialized
+           room re-entry): returns up to `limit` messages strictly newer than
+           `afterCursor`, sorted ascending. `nextCursor` is
+           `messages[messages.length - 1].cursor` when `hasMore === true`, or `null`
+           when `hasMore === false`.
+
+        `beforeCursor` and `afterCursor` are **mutually exclusive** — passing both, a
+        malformed cursor string, or an invalid `roomId` ObjectId returns
+        `400 VALIDATION_ERROR` (Review Focus #2).
+
+        **Rate Limit:** Global API limiter (`120 requests / 1 minute` per IP).
+      security:
+        - BearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          description: 24-character hexadecimal MongoDB ObjectId of the target room.
+          schema:
+            $ref: '#/components/schemas/ObjectIdString'
+          example: '675300000000000000000101'
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of messages to return (`1` to `100`, default `30`).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 30
+          example: 30
+        - name: beforeCursor
+          in: query
+          required: false
+          description: |
+            Composite cursor (`${createdAt}|${id}`) to load strictly older messages.
+            Mutually exclusive with `afterCursor`.
+          schema:
+            $ref: '#/components/schemas/CompositeCursor'
+          example: 2026-12-09T10:00:05.000Z|675303c19b4c5d6e7f890301
+        - name: afterCursor
+          in: query
+          required: false
+          description: |
+            Composite cursor (`${createdAt}|${id}`) to backfill strictly newer messages
+            on reconnect or initialized room re-entry. Mutually exclusive with `beforeCursor`.
+          schema:
+            $ref: '#/components/schemas/CompositeCursor'
+          example: 2026-12-09T10:00:05.000Z|675303c19b4c5d6e7f890301
+      responses:
+        '200':
+          description: Ascending page of canonical `MessageDTO` records and cursor metadata.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesPageResponse'
+              examples:
+                initialLoadWithMore:
+                  summary: Initial load (backward nextCursor = messages[0].cursor)
+                  value:
+                    messages:
+                      - id: 675303c19b4c5d6e7f890301
+                        roomId: '675300000000000000000101'
+                        clientMessageId: 550e8400-e29b-41d4-a716-446655440001
+                        sender:
+                          id: '675300000000000000000001'
+                          username: Alex
+                          avatarColor: '#0D9488'
+                        content: Hey! Socket sync is working great.
+                        createdAt: '2026-12-09T14:02:00.000Z'
+                        cursor: 2026-12-09T14:02:00.000Z|675303c19b4c5d6e7f890301
+                      - id: 675303c19b4c5d6e7f890302
+                        roomId: '675300000000000000000101'
+                        clientMessageId: 550e8400-e29b-41d4-a716-446655440002
+                        sender:
+                          id: '675300000000000000000002'
+                          username: Maya
+                          avatarColor: '#2563EB'
+                        content: Awesome — testing reconnect backfill now!
+                        createdAt: '2026-12-09T14:03:00.000Z'
+                        cursor: 2026-12-09T14:03:00.000Z|675303c19b4c5d6e7f890302
+                    hasMore: true
+                    nextCursor: 2026-12-09T14:02:00.000Z|675303c19b4c5d6e7f890301
+                finalBackwardPage:
+                  summary: Final beforeCursor page (hasMore false, nextCursor null)
+                  value:
+                    messages:
+                      - id: '675300000000000000000201'
+                        roomId: '675300000000000000000101'
+                        clientMessageId: seed-general-1
+                        sender:
+                          id: '675300000000000000000001'
+                          username: Alex
+                          avatarColor: '#0D9488'
+                        content: Welcome to #general! Open a second tab as Maya to test live sync.
+                        createdAt: '2026-12-07T00:00:00.000Z'
+                        cursor: 2026-12-07T00:00:00.000Z|675300000000000000000201
+                    hasMore: false
+                    nextCursor: null
+                forwardBackfillWithMore:
+                  summary: Forward afterCursor backfill when >limit missed (nextCursor = messages[last].cursor)
+                  value:
+                    messages:
+                      - id: 675303c19b4c5d6e7f890310
+                        roomId: '675300000000000000000101'
+                        clientMessageId: 550e8400-e29b-41d4-a716-446655440010
+                        sender:
+                          id: '675300000000000000000002'
+                          username: Maya
+                          avatarColor: '#2563EB'
+                        content: Backfill message #100
+                        createdAt: '2026-12-10T11:00:00.000Z'
+                        cursor: 2026-12-10T11:00:00.000Z|675303c19b4c5d6e7f890310
+                    hasMore: true
+                    nextCursor: 2026-12-10T11:00:00.000Z|675303c19b4c5d6e7f890310
+        '400':
+          description: Invalid `roomId` ObjectId, malformed cursor, invalid `limit`, or both `beforeCursor` and `afterCursor` supplied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+              examples:
+                malformedRoomId:
+                  $ref: '#/components/examples/ValidationErrorMalformedRoomId'
+                malformedCursor:
+                  $ref: '#/components/examples/ValidationErrorMalformedCursor'
+                dualCursors:
+                  $ref: '#/components/examples/ValidationErrorDualCursors'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '429':
+          $ref: '#/components/responses/RateLimitedError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        HS256 JSON Web Token (`24h` expiration, minimal `{ sub }` claim, signed with
+        `JWT_SECRET` >= 32 characters). Stored exclusively in browser `sessionStorage`
+        under key `pulsechat_token` (never `localStorage`, never cookies) and sent via
+        `Authorization: Bearer <token>`.
+
+  schemas:
+    ObjectIdString:
+      type: string
+      pattern: '^[a-fA-F0-9]{24}$'
+      description: 24-character hexadecimal MongoDB ObjectId string.
+      example: '675300000000000000000101'
+
+    CompositeCursor:
+      type: string
+      pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\|[a-fA-F0-9]{24}$'
+      description: Composite keyset cursor in exact format `${createdAt}|${id}` (ISO-8601 UTC milliseconds + pipe + 24-hex ObjectId).
+      example: 2026-12-09T14:02:00.000Z|675303c19b4c5d6e7f890301
+
+    AvatarColor:
+      type: string
+      description: One of the eight WCAG 2.1 AA verified deterministic dark-theme user avatar badge hex colors from `docs/DESIGN_SYSTEM.md`.
+      enum:
+        - '#0D9488'
+        - '#2563EB'
+        - '#0E7490'
+        - '#7C3AED'
+        - '#E11D48'
+        - '#C2410C'
+        - '#D97706'
+        - '#047857'
+      example: '#0D9488'
+
+    UserDTO:
+      type: object
+      additionalProperties: false
+      description: Canonical public user payload (`server/src/types/contracts.ts`). MongoDB internal fields (`_id`, `passwordHash`, `usernameLower`) are never serialized.
+      required:
+        - id
+        - username
+        - email
+        - avatarColor
+        - isDemo
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectIdString'
+        username:
+          type: string
+          minLength: 3
+          maxLength: 24
+          pattern: '^[a-zA-Z0-9_-]+$'
+          example: Alex
+        email:
+          type: string
+          format: email
+          example: alex@demo.pulsechat.dev
+        avatarColor:
+          $ref: '#/components/schemas/AvatarColor'
+        isDemo:
+          type: boolean
+          example: true
+
+    RoomDTO:
+      type: object
+      additionalProperties: false
+      description: Canonical public room payload (`server/src/types/contracts.ts`). MongoDB internal fields (`_id`, `sortOrder`, `createdBy`) are never serialized.
+      required:
+        - id
+        - name
+        - slug
+        - description
+        - isDefault
+        - onlineCount
+        - lastMessageAt
+        - createdAt
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectIdString'
+        name:
+          type: string
+          minLength: 2
+          maxLength: 32
+          example: General
+        slug:
+          type: string
+          pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$'
+          example: general
+        description:
+          type: string
+          maxLength: 160
+          example: Team-wide updates and everyday conversation
+        isDefault:
+          type: boolean
+          example: true
+        onlineCount:
+          type: integer
+          minimum: 0
+          description: Live deduplicated unique user count injected from server `PresenceStore`.
+          example: 2
+        lastMessageAt:
+          type: string
+          format: date-time
+          nullable: true
+          example: '2026-12-07T14:03:12.450Z'
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-07T00:00:00.000Z'
+
+    MessageSenderDTO:
+      type: object
+      additionalProperties: false
+      description: Canonical message author summary mapped from MongoDB `senderId` + `senderSnapshot`.
+      required:
+        - id
+        - username
+        - avatarColor
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectIdString'
+        username:
+          type: string
+          minLength: 3
+          maxLength: 24
+          pattern: '^[a-zA-Z0-9_-]+$'
+          example: Alex
+        avatarColor:
+          $ref: '#/components/schemas/AvatarColor'
+
+    MessageDTO:
+      type: object
+      additionalProperties: false
+      description: |
+        Canonical persisted message payload (`server/src/types/contracts.ts`). MongoDB
+        internal fields (`_id`, `senderId`, `senderSnapshot`) and client-only
+        `ClientMessage` fields (`status`, `errorMessage`) are strictly excluded from
+        wire responses.
+      required:
+        - id
+        - roomId
+        - clientMessageId
+        - sender
+        - content
+        - createdAt
+        - cursor
+      properties:
+        id:
+          $ref: '#/components/schemas/ObjectIdString'
+        roomId:
+          $ref: '#/components/schemas/ObjectIdString'
+        clientMessageId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: Client-generated UUIDv4 (or deterministic seed ID) enforced unique per room.
+          example: 550e8400-e29b-41d4-a716-446655440001
+        sender:
+          $ref: '#/components/schemas/MessageSenderDTO'
+        content:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Trimmed plain text with ASCII control characters stripped (never HTML-entity-encoded).
+          example: Hey! Socket sync is working great.
+        createdAt:
+          type: string
+          format: date-time
+          description: Canonical immutable server UTC timestamp.
+          example: '2026-12-09T14:02:00.000Z'
+        cursor:
+          $ref: '#/components/schemas/CompositeCursor'
+
+    ErrorCode:
+      type: string
+      description: Canonical REST HTTP error codes serialized by `errorHandler.ts`.
+      enum:
+        - VALIDATION_ERROR
+        - AUTH_REQUIRED
+        - AUTH_INVALID
+        - AUTH_EXPIRED
+        - CONFLICT
+        - NOT_FOUND
+        - RATE_LIMITED
+        - INTERNAL_ERROR
+
+    ErrorDetailMap:
+      type: object
+      description: Optional field-level validation error messages keyed by field name.
+      additionalProperties:
+        type: array
+        items:
+          type: string
+      example:
+        name:
+          - Room name must be between 2 and 32 characters
+
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      description: Canonical error wrapper for all 4xx and 5xx HTTP responses.
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required:
+            - code
+            - message
+          properties:
+            code:
+              $ref: '#/components/schemas/ErrorCode'
+            message:
+              type: string
+              example: Invalid request payload
+            details:
+              $ref: '#/components/schemas/ErrorDetailMap'
+
+    HealthOkResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - db
+        - uptimeSec
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+        db:
+          type: string
+          enum:
+            - connected
+        uptimeSec:
+          type: number
+          minimum: 0
+          example: 142
+
+    HealthDegradedResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+        - db
+      properties:
+        status:
+          type: string
+          enum:
+            - degraded
+        db:
+          type: string
+          enum:
+            - disconnected
+
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - username
+        - email
+        - password
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 24
+          pattern: '^[a-zA-Z0-9_-]+$'
+          example: Jane_Dev
+        email:
+          type: string
+          format: email
+          example: jane@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          description: Plain password hashed server-side with `bcryptjs` cost 12 (max 72 chars respects bcrypt ceiling).
+          example: Password123
+
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: jane@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          example: Password123
+
+    DemoLoginRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - account
+      properties:
+        account:
+          type: string
+          enum:
+            - alex
+            - maya
+          example: alex
+
+    AuthResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - token
+        - user
+      properties:
+        token:
+          type: string
+          description: HS256 JWT (`24h` TTL) to store in `sessionStorage['pulsechat_token']`.
+        user:
+          $ref: '#/components/schemas/UserDTO'
+
+    CurrentUserResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - user
+      properties:
+        user:
+          $ref: '#/components/schemas/UserDTO'
+
+    RoomsListResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - rooms
+      properties:
+        rooms:
+          type: array
+          items:
+            $ref: '#/components/schemas/RoomDTO'
+
+    CreateRoomRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 32
+          description: Display name sanitized server-side (control characters stripped, newlines collapsed to space, trimmed).
+          example: Design Critique
+        description:
+          type: string
+          maxLength: 160
+          default: ''
+          example: UI feedback and dark-mode contrast checks
+
+    RoomResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - room
+      properties:
+        room:
+          $ref: '#/components/schemas/RoomDTO'
+
+    MessagesPageResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - messages
+        - hasMore
+        - nextCursor
+      properties:
+        messages:
+          type: array
+          description: Always sorted in ascending chronological order (oldest to newest).
+          items:
+            $ref: '#/components/schemas/MessageDTO'
+        hasMore:
+          type: boolean
+          description: True when additional messages exist beyond `limit` in the requested scan direction.
+        nextCursor:
+          type: string
+          nullable: true
+          pattern: '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z\|[a-fA-F0-9]{24}$'
+          description: |
+            `messages[0].cursor` for initial load / `beforeCursor` when `hasMore === true`;
+            `messages[messages.length - 1].cursor` for `afterCursor` when `hasMore === true`;
+            strictly `null` when `hasMore === false`.
+
+  responses:
+    ValidationError:
+      description: Request body, query string, or path parameter failed Zod or cursor validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            validationError:
+              $ref: '#/components/examples/ValidationErrorGeneric'
+
+    UnauthorizedError:
+      description: Missing, expired, tampered, or deleted-user Bearer JWT.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            missingToken:
+              $ref: '#/components/examples/AuthRequiredError'
+            expiredToken:
+              $ref: '#/components/examples/AuthExpiredError'
+            deletedUserToken:
+              $ref: '#/components/examples/AuthInvalidDeletedUserError'
+
+    ForbiddenDemoError:
+      description: Demo login endpoint is disabled (`ENABLE_DEMO_LOGIN=false`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            demoDisabled:
+              $ref: '#/components/examples/DemoDisabledError'
+
+    NotFoundError:
+      description: Requested room resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            roomNotFound:
+              $ref: '#/components/examples/NotFoundRoomError'
+
+    ConflictError:
+      description: Unique constraint violation (duplicate email, username, or room slug).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            duplicateSlug:
+              $ref: '#/components/examples/ConflictRoomSlugError'
+
+    RateLimitedError:
+      description: Request rejected by `express-rate-limit`.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            rateLimited:
+              $ref: '#/components/examples/RateLimitedError'
+
+    InternalError:
+      description: Unexpected server error serialized via canonical error envelope.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          examples:
+            internalError:
+              $ref: '#/components/examples/InternalServerError'
+
+  examples:
+    ValidationErrorGeneric:
+      summary: Generic field validation failure
+      value:
+        error:
+          code: VALIDATION_ERROR
+          message: Validation failed
+          details:
+            password:
+              - Password must be between 8 and 72 characters
+
+    ValidationErrorControlCharRoomName:
+      summary: '[Review Focus #1] Control-character and whitespace-only room name rejected'
+      value:
+        error:
+          code: VALIDATION_ERROR
+          message: Validation failed
+          details:
+            name:
+              - Room name must be between 2 and 32 characters after sanitization
+
+    ValidationErrorMalformedRoomId:
+      summary: '[Review Focus #2] Malformed roomId ObjectId returns 400 instead of 500 CastError'
+      value:
+        error:
+          code: VALIDATION_ERROR
+          message: Invalid roomId parameter
+
+    ValidationErrorMalformedCursor:
+      summary: '[Review Focus #2] Malformed composite cursor rejected'
+      value:
+        error:
+          code: VALIDATION_ERROR
+          message: Invalid composite cursor format; expected ISO-8601|ObjectId
+
+    ValidationErrorDualCursors:
+      summary: '[Review Focus #2] Mutually exclusive beforeCursor and afterCursor supplied together'
+      value:
+        error:
+          code: VALIDATION_ERROR
+          message: beforeCursor and afterCursor are mutually exclusive
+
+    AuthRequiredError:
+      summary: Missing Authorization Bearer header
+      value:
+        error:
+          code: AUTH_REQUIRED
+          message: Authentication required
+
+    AuthExpiredError:
+      summary: Expired HS256 JWT (past 24h TTL)
+      value:
+        error:
+          code: AUTH_EXPIRED
+          message: Session token has expired
+
+    AuthInvalidDeletedUserError:
+      summary: '[Review Focus #3] Valid unexpired JWT for a deleted user rejected with 401 AUTH_INVALID'
+      value:
+        error:
+          code: AUTH_INVALID
+          message: Invalid authentication token
+
+    AuthInvalidLoginError:
+      summary: Generic login failure (prevents email enumeration)
+      value:
+        error:
+          code: AUTH_INVALID
+          message: Invalid email or password
+
+    DemoDisabledError:
+      summary: Demo sign-in rejected when ENABLE_DEMO_LOGIN is false
+      value:
+        error:
+          code: AUTH_INVALID
+          message: Demo login is disabled
+
+    ConflictUserExistsError:
+      summary: Duplicate email or case-insensitive username on registration
+      value:
+        error:
+          code: CONFLICT
+          message: Username is already taken
+          details:
+            username:
+              - Username is already taken
+
+    ConflictRoomSlugError:
+      summary: Duplicate derived room slug on room creation
+      value:
+        error:
+          code: CONFLICT
+          message: A room with this slug already exists
+          details:
+            name:
+              - A room with slug "design-critique" already exists
+
+    NotFoundRoomError:
+      summary: Room ID does not exist in MongoDB
+      value:
+        error:
+          code: NOT_FOUND
+          message: Room not found
+
+    RateLimitedError:
+      summary: Rate limit exceeded (15/15m auth, 30/15m demo, 5/10m create room, or 120/1m global)
+      value:
+        error:
+          code: RATE_LIMITED
+          message: Too many requests, please try again later
+
+    InternalServerError:
+      summary: Unhandled server exception
+      value:
+        error:
+          code: INTERNAL_ERROR
+          message: Internal server error
+
+x-socketio-contract:
+  version: socket.io-v4
+  note: >
+    Companion real-time WebSocket contract served on the same HTTP listener as the REST
+    API (`VITE_SOCKET_URL`). Documented here via OpenAPI 3.0.3 vendor extension so REST
+    and Socket.io stay unified without breaking OpenAPI 3.0.3 validation.
+  transport:
+    transports:
+      - websocket
+      - polling
+    maxHttpBufferSizeBytes: 16384
+    pingIntervalMs: 25000
+    pingTimeoutMs: 20000
+    clientReconnect:
+      reconnection: true
+      reconnectionDelayMs: 1000
+      reconnectionDelayMaxMs: 10000
+      reconnectionAttempts: Infinity
+    messageAckTimeoutMs: 10000
+  handshakeAuth:
+    source: socket.handshake.auth.token (from sessionStorage['pulsechat_token'])
+    verification: HS256 JWT verify + .lean() MongoDB user existence lookup
+    boundSocketData:
+      user: '{ id: string, username: string, avatarColor: AvatarColor }'
+      currentRoomId: 'string | null'
+    rejectionErrors:
+      - AUTH_REQUIRED
+      - AUTH_EXPIRED
+      - AUTH_INVALID
+  ackErrorCodes:
+    - VALIDATION_ERROR
+    - NOT_FOUND
+    - NOT_IN_ROOM
+    - RATE_LIMITED
+    - INTERNAL_ERROR
+    - TIMEOUT
+  rateLimits:
+    algorithm: 'Per-user in-memory sliding window (`SocketRateLimiter`) with 5-min `.unref()` cleanup sweep pruning buckets idle > 10 min'
+    'message:send': '5 events / 5000ms per userId (returns RATE_LIMITED ack)'
+    'typing:start': '2 events / 1000ms per userId (silently dropped)'
+    'room:join': '20 events / 10000ms per userId (returns RATE_LIMITED ack; client retries once after 1000ms guarded by roomSwitchSeq)'
+  clientToServerEvents:
+    'room:join':
+      payload: '{ roomId: ObjectIdString }'
+      ackSuccess: '{ ok: true, roomId: string, onlineUsers: PresenceUser[], typingUsers: TypingUser[] }'
+      ackError: '{ ok: false, error: { code: "NOT_FOUND" | "RATE_LIMITED" | "VALIDATION_ERROR", message: string } }'
+      semantics: 'Enforces one active room per socket (`socket.data.currentRoomId`); atomically leaves previous room, updates PresenceStore & TypingStore, joins target room. Auto-emitted on every `connect`.'
+    'room:leave':
+      payload: '{ roomId: ObjectIdString }'
+      ackSuccess: '{ ok: true } (optional)'
+      semantics: 'Leaves active room if matching `currentRoomId`, updates PresenceStore, invokes `typingStore.clearSocket`, broadcasts room presence/typing snapshots.'
+    'message:send':
+      payload: '{ roomId: ObjectIdString, content: string (1..2000), clientMessageId: string (1..64) }'
+      ackSuccess: '{ ok: true, message: MessageDTO }'
+      ackError: '{ ok: false, error: { code: "NOT_IN_ROOM" | "VALIDATION_ERROR" | "RATE_LIMITED" | "INTERNAL_ERROR", message: string } }'
+      semantics: >
+        Verifies `socket.data.currentRoomId === roomId`, strips ASCII control chars via
+        `sanitizeText` (rejects blank/control-char-only with `VALIDATION_ERROR` — Review
+        Focus #1), persists to MongoDB enforcing unique `(roomId, clientMessageId)`. On
+        `E11000` duplicate retry, fetches and returns canonical `MessageDTO` in ack and
+        skips `message:new` broadcast. On fresh insert, updates `Room.lastMessageAt`,
+        clears sender typing, and broadcasts `message:new` to `io.to(roomId)`.
+    'typing:start':
+      payload: '{ roomId: ObjectIdString }'
+      ack: none
+      semantics: 'Client throttled at `1500ms`; server arms authoritative `4000ms` TTL timer per `(roomId, userId)` tracking `socketId` and broadcasts canonical `typing:update` to `io.to(roomId)`.'
+    'typing:stop':
+      payload: '{ roomId: ObjectIdString }'
+      ack: none
+      semantics: 'Client debounced at `2000ms` idle + immediate on send/clear/blur/room-switch; server cancels timer and broadcasts canonical `typing:update`.'
+  serverToClientEvents:
+    'message:new':
+      scope: 'io.to(roomId)'
+      payload: '{ message: MessageDTO }'
+    'presence:room_users':
+      scope: 'io.to(roomId)'
+      payload: '{ roomId: string, users: PresenceUser[], count: number }'
+      semantics: 'Deduplicated across multi-tab sockets (`Map<roomId, Map<userId, { user, sockets: Set<string> }>>`).'
+    'room:presence_count':
+      scope: 'io.emit (all authenticated sockets)'
+      payload: '{ roomId: string, count: number }'
+    'typing:update':
+      scope: 'io.to(roomId)'
+      payload: '{ roomId: string, typingUsers: TypingUser[] }'
+      semantics: 'Canonical snapshot array (never incremental deltas); cleared immediately on multi-tab typing tab close via `typingStore.clearSocket` (Review Focus #5).'
+    'room:created':
+      scope: 'io.emit (all authenticated sockets)'
+      payload: '{ room: RoomDTO }'
+    'error:event':
+      scope: 'single socket'
+      payload: '{ code: string, message: string }'
+  wireDtos:
+    PresenceUser: '{ id: ObjectIdString, username: string, avatarColor: AvatarColor }'
+    TypingUser: '{ id: ObjectIdString, username: string }'
+    clientOnlyExcluded: 'ClientMessage (`status: "sending" | "sent" | "failed"`, `errorMessage?: string`) exists strictly in client Zustand store and is never transmitted over REST or Socket.io.'
