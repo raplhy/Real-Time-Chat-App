@@ -13,12 +13,12 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 ### Current Status Dashboard
 | Field | Current Value |
 | :--- | :--- |
-| **Last Updated** | `2026-12-05` (Pre-Sprint 1) |
+| **Last Updated** | `2026-12-07` |
 | **Documentation Phase** | **Complete** (`6 / 6` locked source docs + `2 / 2` living trackers audited) |
-| **Implementation Progress** | `0 / 15` tasks completed (`0%`) |
-| **Active Sprint** | `Sprint 1` — Mon, Dec 7, 2026 *(Not Started)* |
-| **Next Executable Task** | **`Task 1`** — Repo Scaffold, Config, Models, Seed & Isolated Server Vitest Harness |
-| **Execution Mode** | **Pending Confirmation** (`Subagent-driven` [recommended] vs. `Native`) |
+| **Implementation Progress** | `1 / 15` tasks completed (`6.7%`) |
+| **Active Sprint** | `Sprint 1` — Mon, Dec 7, 2026 *(In Progress)* |
+| **Next Executable Task** | **`Task 2`** — Backend Auth REST API (`register`, `login`, `demo`, `me`) & Core Middleware |
+| **Execution Mode** | **Subagent-driven** |
 | **Review Focus Pins Green** | `0 / 5` |
 
 ---
@@ -27,7 +27,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 
 | Task | Sprint & Date | Deliverable Summary | Depends On | Owning Test Suites | Strict Sprint Fence (Do NOT Pull Forward) | Status | Commit | Typecheck | Vitest |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
-| **Task 1** | **Sprint 1**<br>Mon Dec 7, 2026 | Root `package.json` (`concurrently`), `.gitignore`, `server/` config (`env.ts`, `db.ts`, `AppError.ts`, `contracts.ts`), `User`/`Room`/`Message` models + indexes, idempotent `seedDatabase()`, `GET /api/health`, `createApp()`, isolated Vitest + `mongodb-memory-server` harness (`setup.ts`) | None | `server/tests/seed-health.test.ts` | No auth/rooms routes, no Socket.io, no `client/` scaffold | `Pending` | `—` | `—` | `—` |
+| **Task 1** | **Sprint 1**<br>Mon Dec 7, 2026 | Root `package.json` (`concurrently`), `.gitignore`, `server/` config (`env.ts`, `db.ts`, `AppError.ts`, `contracts.ts`), `User`/`Room`/`Message` models + indexes, idempotent `seedDatabase()`, `GET /api/health`, `createApp()`, isolated Vitest + `mongodb-memory-server` harness (`setup.ts`) | None | `server/tests/seed-health.test.ts` | No auth/rooms routes, no Socket.io, no `client/` scaffold | `Done` | `4f447c5` | `Pass` | `Pass` |
 | **Task 2** | **Sprint 1**<br>Mon Dec 7, 2026 | Backend Auth REST API (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/demo`, `GET /api/auth/me`), `authService`, `requireAuth`, `validate`, `errorHandler` | `Task 1` | `server/tests/auth.test.ts` | No rooms routes, no Socket.io, no OAuth/refresh tokens | `Pending` | `—` | `—` | `—` |
 | **Task 3** | **Sprint 1**<br>Mon Dec 7, 2026 | `client/` Vite + React 18 + TS + Tailwind + Vitest scaffold, `index.css` 16-hex tokens, mirrored `contracts.ts`, `api.ts`, `useAuthStore` (`sessionStorage['pulsechat_token']`), `LoginPage` (Demo Alex/Maya), `RegisterPage`, auth placeholder `ChatPage` | `Task 2` | `client/src/stores/useAuthStore.test.ts` | Keep `ChatPage` placeholder; no rooms UI, no Socket.io, no `localStorage` | `Pending` | `—` | `—` | `—` |
 | **Task 4** | **Sprint 2**<br>Tue Dec 8, 2026 | `lib/sanitize.ts` (`sanitizeText`), Rooms REST API (`GET /api/rooms` pinned `sortOrder`, `POST /api/rooms`), baseline `GET /api/rooms/:roomId/messages` (`limit=30`) | `Task 1`, `Task 2` | `server/tests/rooms.test.ts` | REST-only; no Socket.io, no `beforeCursor`/`afterCursor` yet | `Pending` | `—` | `—` | `—` |
@@ -51,7 +51,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 
 ### Sprint 1 — Mon, Dec 7, 2026 (`Tasks 1–3`)
 - [ ] `npm run dev` starts Express (`:5000`) and Vite (`:5173`) cleanly; `server` and `client` `typecheck` + Vitest pass (`seed-health`, `auth`, `useAuthStore`).
-- [ ] `GET /api/health` returns `200 { status: "ok", db: "connected", uptimeSec }`; `seedDatabase()` is idempotent across restarts.
+- [x] `GET /api/health` returns `200 { status: "ok", db: "connected", uptimeSec }`; `seedDatabase()` is idempotent across restarts.
 - [ ] Passwords hash with `bcryptjs` cost `12`; Tab 1 Demo Alex and Tab 2 Demo Maya stay isolated across reloads via `sessionStorage['pulsechat_token']`.
 
 ### Sprint 2 — Tue, Dec 8, 2026 (`Tasks 4–5`)

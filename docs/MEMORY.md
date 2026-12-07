@@ -59,24 +59,20 @@ Compact persistent context for main agents and fresh subagents building **PulseC
 ## 4. Session Handoff Snapshot and Completed Work Log
 
 ### Active Session Handoff
-- **Current Phase:** `Pre-Sprint 1 (Documentation Complete)` — `2026-12-05`
+- **Current Phase:** `Sprint 1 — Task 1 Complete` — `2026-12-07` (`Execution Mode: Subagent-driven`)
 - **Completed & Audited So Far:**
-  - `docs/PRD.md` (Approved 7-section PRD, builder-check audited, incremental TDD synced)
-  - `docs/superpowers/plans/2026-12-05-real-time-chat-app.md` (15-task TDD plan with 5 Review Focus pins)
-  - `AGENTS.md` (8-section engineering rulebook, `114/114` tokens audited)
-  - `docs/ARCHITECTURE.md` (8-section runtime & failure-mode blueprint, `156/156` tokens audited)
-  - `docs/DESIGN_SYSTEM.md` (8-section dark-mode design system, `24/24` hexes WCAG 2.1 verified, `96/96` tokens audited)
-  - `docs/api-specification.yaml` (OpenAPI `3.0.3` 8-endpoint REST spec + `x-socketio-contract`, `56/56` schema-vs-example checks passed)
-  - `docs/PHASES.md` & `docs/MEMORY.md` (Operational tracker & persistent decision ledger)
-- **Exact Next Executable Step:** Confirm execution mode with the user (`Subagent-driven` [recommended] vs. `Native`), initialize Git repo if not yet initialized, and execute **`Sprint 1 / Task 1`** (scaffold root + `server/`, write failing `server/tests/seed-health.test.ts`, implement `env.ts`/`db.ts`/`models`/`seedService`/`healthController`/`app.ts`/`server.ts`/`setup.ts`, verify `server` `typecheck` + Vitest exit `0`, commit, and update `docs/PHASES.md` + `docs/MEMORY.md`).
+  - `docs/PRD.md`, `docs/superpowers/plans/2026-12-05-real-time-chat-app.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`, `docs/api-specification.yaml`, `docs/PHASES.md`, `docs/MEMORY.md`
+  - **Task 1 (`4f447c5`):** Root `package.json` (`concurrently`), `server/` scaffold (`tsconfig.json` `strict: true`, `vitest.config.ts`), `env.ts`, `db.ts`, `AppError.ts`, `contracts.ts`, `express.d.ts`, `User`/`Room`/`Message` models + indexes, idempotent `seedService.ts`, `healthController.ts`, decoupled `app.ts`/`server.ts`, and isolated `mongodb-memory-server` Vitest harness (`setup.ts`, `seed-health.test.ts` 3/3 passing).
+- **Exact Next Executable Step:** Execute **`Sprint 1 / Task 2`** (Backend Auth REST API: `POST /api/auth/{register,login,demo}`, `GET /api/auth/me`, `authService`, `requireAuth`, `validate`, `errorHandler`, and `server/tests/auth.test.ts` including Review Focus #3).
 - **Active Blockers / Pending User Decisions:**
-  1. Confirmation of execution approach (`Subagent-driven` vs. `Native`).
+  1. Awaiting user review of Task 1 before starting Task 2.
   2. Tier-2 user approvals when running `npm install` outside approved Task 1/Task 3 scaffolding and when provisioning MongoDB Atlas M0 / Render / Vercel in Sprint 7.
 
 ### Append-Only Task Completion Log
 | Date | Task | Commit | Files Changed | Verification Results | Key Implementation Notes |
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | `2026-12-05` | `Doc Phase` | `—` | `docs/PRD.md`, `docs/superpowers/plans/2026-12-05-real-time-chat-app.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`, `docs/api-specification.yaml`, `docs/PHASES.md`, `docs/MEMORY.md` | All automated cross-audits (`0` contradictions), WCAG 2.1 math, and PyYAML + OpenAPI 3.0.3 schema/example validation (`56/56`) passed | All 6 locked specifications and both living trackers initialized cleanly; ready for Sprint 1 Task 1 |
+| `2026-12-07` | `Task 1` | `4f447c5` | `package.json`, `package-lock.json`, `server/package.json`, `server/package-lock.json`, `server/tsconfig.json`, `server/vitest.config.ts`, `server/src/**`, `server/tests/{setup,seed-health.test}.ts` | `server` `typecheck` exit `0`, `build` exit `0`, `seed-health.test.ts` `3/3` passed (`MongoMemoryServer`) | Locked 8-hex `AVATAR_COLORS`, `bcryptjs` cost `12` seed, `Room.sortOrder` `1/2/3/100`, unique `(roomId, clientMessageId)` `E11000`, `assertSafeTestDbUri` guard |
 | *`YYYY-MM-DD`* | *`Task N`* | *`<sha>`* | *`<created/modified paths>`* | *`server/client typecheck & vitest summary`* | *`<contracts/edge-cases verified>`* |
 
 ---
