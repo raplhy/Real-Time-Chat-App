@@ -2,7 +2,9 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env';
-import { getHealth } from './controllers/healthController';
+import { AppError } from './lib/AppError';
+import { errorHandler } from './middleware/errorHandler';
+import { apiRouter } from './routes';
 
 export interface CreateAppOptions {
   enableRateLimit?: boolean;
@@ -35,7 +37,13 @@ export function createApp(_opts: CreateAppOptions = {}): Express {
 
   app.use(express.json({ limit: '16kb' }));
 
-  app.get('/api/health', getHealth);
+  app.use('/api', apiRouter);
+
+  app.use('/api', (_req, _res, next) => {
+    next(new AppError(404, 'NOT_FOUND', 'Route not found'));
+  });
+
+  app.use(errorHandler);
 
   return app;
 }
