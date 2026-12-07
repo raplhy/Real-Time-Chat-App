@@ -59,13 +59,14 @@ Compact persistent context for main agents and fresh subagents building **PulseC
 ## 4. Session Handoff Snapshot and Completed Work Log
 
 ### Active Session Handoff
-- **Current Phase:** `Sprint 1 — Task 1 Complete` — `2026-12-07` (`Execution Mode: Subagent-driven`)
+- **Current Phase:** `Sprint 1 — Task 2 Complete` — `2026-12-07` (`Execution Mode: Subagent-driven`)
 - **Completed & Audited So Far:**
   - `docs/PRD.md`, `docs/superpowers/plans/2026-12-05-real-time-chat-app.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`, `docs/api-specification.yaml`, `docs/PHASES.md`, `docs/MEMORY.md`
   - **Task 1 (`4f447c5`):** Root `package.json` (`concurrently`), `server/` scaffold (`tsconfig.json` `strict: true`, `vitest.config.ts`), `env.ts`, `db.ts`, `AppError.ts`, `contracts.ts`, `express.d.ts`, `User`/`Room`/`Message` models + indexes, idempotent `seedService.ts`, `healthController.ts`, decoupled `app.ts`/`server.ts`, and isolated `mongodb-memory-server` Vitest harness (`setup.ts`, `seed-health.test.ts` 3/3 passing).
-- **Exact Next Executable Step:** Execute **`Sprint 1 / Task 2`** (Backend Auth REST API: `POST /api/auth/{register,login,demo}`, `GET /api/auth/me`, `authService`, `requireAuth`, `validate`, `errorHandler`, and `server/tests/auth.test.ts` including Review Focus #3).
+  - **Task 2 (`97167f1`):** `authService`, `validate`, `requireAuth`, `errorHandler`, `authController`, `authRoutes`, `routes/index.ts`, `/api` 404 fallback in `app.ts`; `auth.test.ts` 16/16 (Review Focus #3 REST half verified).
+- **Exact Next Executable Step:** Execute **`Sprint 1 / Task 3`** (`client/` Vite + React 18 + TS + Tailwind + Vitest scaffold, `useAuthStore` with `sessionStorage['pulsechat_token']`, Login/Register/placeholder ChatPage, `client/src/stores/useAuthStore.test.ts`). Requires approved Task 3 `npm install` in `client/`.
 - **Active Blockers / Pending User Decisions:**
-  1. Awaiting user review of Task 1 before starting Task 2.
+  1. Awaiting user review of Task 2 before starting Task 3.
   2. Tier-2 user approvals when running `npm install` outside approved Task 1/Task 3 scaffolding and when provisioning MongoDB Atlas M0 / Render / Vercel in Sprint 7.
 
 ### Append-Only Task Completion Log
@@ -73,6 +74,7 @@ Compact persistent context for main agents and fresh subagents building **PulseC
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | `2026-12-05` | `Doc Phase` | `—` | `docs/PRD.md`, `docs/superpowers/plans/2026-12-05-real-time-chat-app.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN_SYSTEM.md`, `docs/api-specification.yaml`, `docs/PHASES.md`, `docs/MEMORY.md` | All automated cross-audits (`0` contradictions), WCAG 2.1 math, and PyYAML + OpenAPI 3.0.3 schema/example validation (`56/56`) passed | All 6 locked specifications and both living trackers initialized cleanly; ready for Sprint 1 Task 1 |
 | `2026-12-07` | `Task 1` | `4f447c5` | `package.json`, `package-lock.json`, `server/package.json`, `server/package-lock.json`, `server/tsconfig.json`, `server/vitest.config.ts`, `server/src/**`, `server/tests/{setup,seed-health.test}.ts` | `server` `typecheck` exit `0`, `build` exit `0`, `seed-health.test.ts` `3/3` passed (`MongoMemoryServer`) | Locked 8-hex `AVATAR_COLORS`, `bcryptjs` cost `12` seed, `Room.sortOrder` `1/2/3/100`, unique `(roomId, clientMessageId)` `E11000`, `assertSafeTestDbUri` guard |
+| `2026-12-07` | `Task 2` | `97167f1` | `server/src/{services/authService,middleware/{validate,auth,errorHandler},controllers/authController,routes/{authRoutes,index},app}.ts`, `server/tests/auth.test.ts` | `server` `typecheck` exit `0`, `build` exit `0`, `npm test` `19/19` (auth `16`, seed-health `3`) | Cost-12 bcrypt, HS256 `{sub}` JWT, canonical error envelope mapping, JSON 404 fallback, deleted-user JWT → `401 AUTH_INVALID` (Review Focus #3 REST half; Socket half pending Task 6). Non-blocking notes: login timing leak on unknown email (harden before Sprint 7); `process.env.ENABLE_DEMO_LOGIN` runtime re-read in `demoLogin` exists so tests can toggle it |
 | *`YYYY-MM-DD`* | *`Task N`* | *`<sha>`* | *`<created/modified paths>`* | *`server/client typecheck & vitest summary`* | *`<contracts/edge-cases verified>`* |
 
 ---

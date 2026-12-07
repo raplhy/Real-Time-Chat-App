@@ -15,9 +15,9 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | :--- | :--- |
 | **Last Updated** | `2026-12-07` |
 | **Documentation Phase** | **Complete** (`6 / 6` locked source docs + `2 / 2` living trackers audited) |
-| **Implementation Progress** | `1 / 15` tasks completed (`6.7%`) |
+| **Implementation Progress** | `2 / 15` tasks completed (`13.3%`) |
 | **Active Sprint** | `Sprint 1` — Mon, Dec 7, 2026 *(In Progress)* |
-| **Next Executable Task** | **`Task 2`** — Backend Auth REST API (`register`, `login`, `demo`, `me`) & Core Middleware |
+| **Next Executable Task** | **`Task 3`** — Client Scaffold, Dark Theme Tokens, API Client, `useAuthStore` (`sessionStorage`) & Auth Pages |
 | **Execution Mode** | **Subagent-driven** |
 | **Review Focus Pins Green** | `0 / 5` |
 
@@ -28,7 +28,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | Task | Sprint & Date | Deliverable Summary | Depends On | Owning Test Suites | Strict Sprint Fence (Do NOT Pull Forward) | Status | Commit | Typecheck | Vitest |
 | :--- | :--- | :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
 | **Task 1** | **Sprint 1**<br>Mon Dec 7, 2026 | Root `package.json` (`concurrently`), `.gitignore`, `server/` config (`env.ts`, `db.ts`, `AppError.ts`, `contracts.ts`), `User`/`Room`/`Message` models + indexes, idempotent `seedDatabase()`, `GET /api/health`, `createApp()`, isolated Vitest + `mongodb-memory-server` harness (`setup.ts`) | None | `server/tests/seed-health.test.ts` | No auth/rooms routes, no Socket.io, no `client/` scaffold | `Done` | `4f447c5` | `Pass` | `Pass` |
-| **Task 2** | **Sprint 1**<br>Mon Dec 7, 2026 | Backend Auth REST API (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/demo`, `GET /api/auth/me`), `authService`, `requireAuth`, `validate`, `errorHandler` | `Task 1` | `server/tests/auth.test.ts` | No rooms routes, no Socket.io, no OAuth/refresh tokens | `Pending` | `—` | `—` | `—` |
+| **Task 2** | **Sprint 1**<br>Mon Dec 7, 2026 | Backend Auth REST API (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/demo`, `GET /api/auth/me`), `authService`, `requireAuth`, `validate`, `errorHandler` | `Task 1` | `server/tests/auth.test.ts` | No rooms routes, no Socket.io, no OAuth/refresh tokens | `Done` | `97167f1` | `Pass` | `Pass` |
 | **Task 3** | **Sprint 1**<br>Mon Dec 7, 2026 | `client/` Vite + React 18 + TS + Tailwind + Vitest scaffold, `index.css` 16-hex tokens, mirrored `contracts.ts`, `api.ts`, `useAuthStore` (`sessionStorage['pulsechat_token']`), `LoginPage` (Demo Alex/Maya), `RegisterPage`, auth placeholder `ChatPage` | `Task 2` | `client/src/stores/useAuthStore.test.ts` | Keep `ChatPage` placeholder; no rooms UI, no Socket.io, no `localStorage` | `Pending` | `—` | `—` | `—` |
 | **Task 4** | **Sprint 2**<br>Tue Dec 8, 2026 | `lib/sanitize.ts` (`sanitizeText`), Rooms REST API (`GET /api/rooms` pinned `sortOrder`, `POST /api/rooms`), baseline `GET /api/rooms/:roomId/messages` (`limit=30`) | `Task 1`, `Task 2` | `server/tests/rooms.test.ts` | REST-only; no Socket.io, no `beforeCursor`/`afterCursor` yet | `Pending` | `—` | `—` | `—` |
 | **Task 5** | **Sprint 2**<br>Tue Dec 8, 2026 | `formatters.ts`, `useChatStore` (`#general` auto-select, `AbortController` + `roomSwitchSeq`), `Sidebar`, `RoomItem`, `CreateRoomModal`, `ChatHeader`, read-only `MessageList` & `MessageBubble`, dark two-pane `ChatPage` | `Task 3`, `Task 4` | `client/src/stores/useChatStore.rooms.test.ts` | 100% REST-driven; no Socket.io, no `MessageComposer`, no UI kits | `Pending` | `—` | `—` | `—` |
@@ -108,7 +108,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | :-: | :--- | :--- | :--- | :--- | :---: |
 | **1** | Control-character / whitespace-only payloads (`"\u0000\u0007  \n\t"`) | `Task 4`, `Task 7` | `server/tests/rooms.test.ts`<br>`server/tests/realtime-messaging.test.ts` | Rejected with `VALIDATION_ERROR` (`400` REST / Socket ack) after `sanitizeText` + trim; zero invisible records saved | `Pending` |
 | **2** | Malformed composite cursors, dual `beforeCursor`+`afterCursor`, or invalid `ObjectId` params | `Task 4`, `Task 9` | `server/tests/rooms.test.ts`<br>`server/tests/pagination.test.ts` | Returns `400 VALIDATION_ERROR` cleanly; never throws `500 CastError` | `Pending` |
-| **3** | Valid, unexpired JWT belonging to a deleted user | `Task 2`, `Task 6` | `server/tests/auth.test.ts`<br>`server/tests/socket-auth-rooms.test.ts` | Rejected with `401 AUTH_INVALID` on `GET /api/auth/me` and `AUTH_INVALID` on Socket handshake | `Pending` |
+| **3** | Valid, unexpired JWT belonging to a deleted user | `Task 2`, `Task 6` | `server/tests/auth.test.ts`<br>`server/tests/socket-auth-rooms.test.ts` | Rejected with `401 AUTH_INVALID` on `GET /api/auth/me` and `AUTH_INVALID` on Socket handshake | `Partial` — REST half verified in Task 2 (`server/tests/auth.test.ts`); overall stays partial until Socket handshake is verified in Task 6 |
 | **4** | Same-millisecond `createdAt` tie across a pagination boundary | `Task 9` | `server/tests/pagination.test.ts` | Composite `(createdAt, _id)` tie-break returns every message once with zero skips or duplicates across `beforeCursor` & `afterCursor` | `Pending` |
 | **5** | Multi-tab same-user typing tab close (Tab 1 types & closes while Tab 2 stays open) | `Task 11` | `server/tests/typing.test.ts` | `typingStore.clearSocket` clears typing immediately on Tab 1 disconnect while `presenceStore` keeps user online via Tab 2 | `Pending` |
 
