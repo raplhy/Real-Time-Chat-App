@@ -1,4 +1,52 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
+
+const DEFAULT_ENV_FILE_PATH = path.resolve(__dirname, '..', '..', '.env');
+
+export function loadEnvFile(
+  target: NodeJS.ProcessEnv = process.env,
+  filePath: string = DEFAULT_ENV_FILE_PATH
+): boolean {
+  if (target.NODE_ENV === 'test' || target.VITEST !== undefined) {
+    return false;
+  }
+
+  if (!fs.existsSync(filePath)) {
+    return false;
+  }
+
+  const raw = fs.readFileSync(filePath, 'utf8');
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) {
+      continue;
+    }
+
+    const eqIndex = trimmed.indexOf('=');
+    if (eqIndex <= 0) {
+      continue;
+    }
+
+    const key = trimmed.slice(0, eqIndex).trim();
+    if (!key || target[key] !== undefined) {
+      continue;
+    }
+
+    let value = trimmed.slice(eqIndex + 1).trim();
+    if (
+      value.length >= 2 &&
+      ((value.startsWith('"') && value.endsWith('"')) ||
+        (value.startsWith("'") && value.endsWith("'")))
+    ) {
+      value = value.slice(1, -1);
+    }
+
+    target[key] = value;
+  }
+
+  return true;
+}
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
@@ -53,4 +101,5 @@ export function parseEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
   };
 }
 
+loadEnvFile(process.env);
 export const env: AppEnv = parseEnv(process.env);
