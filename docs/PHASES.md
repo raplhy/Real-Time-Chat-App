@@ -15,9 +15,9 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | :--- | :--- |
 | **Last Updated** | `2026-12-08` |
 | **Documentation Phase** | **Complete** (`6 / 6` locked source docs + `2 / 2` living trackers audited) |
-| **Implementation Progress** | `4 / 15` tasks completed (`26.7%`) |
-| **Active Sprint** | `Sprint 2` — Tue, Dec 8, 2026 *(In Progress — Task 4 Done)* |
-| **Next Executable Task** | **`Task 5`** — `formatters.ts`, `useChatStore` (`#general` auto-select, `AbortController` + `roomSwitchSeq`), `Sidebar`, `RoomItem`, `CreateRoomModal`, `ChatHeader`, read-only `MessageList` & `MessageBubble`, dark two-pane `ChatPage` |
+| **Implementation Progress** | `5 / 15` tasks completed (`33.3%`) |
+| **Active Sprint** | `Sprint 3` — Wed, Dec 9, 2026 *(Not Started; Sprint 2 Complete)* |
+| **Next Executable Task** | **`Task 6`** — `createSocketServer`, `socketAuthMiddleware` (HS256 + `.lean()` DB lookup), single-room `room:join` / `room:leave`, `room:created` broadcast from `POST /api/rooms`, graceful `cleanup()` |
 | **Execution Mode** | **Subagent-driven** |
 | **Review Focus Pins Green** | `0 / 5` |
 
@@ -31,7 +31,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | **Task 2** | **Sprint 1**<br>Mon Dec 7, 2026 | Backend Auth REST API (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/demo`, `GET /api/auth/me`), `authService`, `requireAuth`, `validate`, `errorHandler` | `Task 1` | `server/tests/auth.test.ts` | No rooms routes, no Socket.io, no OAuth/refresh tokens | `Done` | `97167f1` | `Pass` | `Pass` |
 | **Task 3** | **Sprint 1**<br>Mon Dec 7, 2026 | `client/` Vite + React 18 + TS + Tailwind + Vitest scaffold, `index.css` 16-hex tokens, mirrored `contracts.ts`, `api.ts`, `useAuthStore` (`sessionStorage['pulsechat_token']`), `LoginPage` (Demo Alex/Maya), `RegisterPage`, auth placeholder `ChatPage` | `Task 2` | `client/src/stores/useAuthStore.test.ts` | Keep `ChatPage` placeholder; no rooms UI, no Socket.io, no `localStorage` | `Done` | `ab6ee94` | `Pass` | `Pass` |
 | **Task 4** | **Sprint 2**<br>Tue Dec 8, 2026 | `lib/sanitize.ts` (`sanitizeText`), Rooms REST API (`GET /api/rooms` pinned `sortOrder`, `POST /api/rooms`), baseline `GET /api/rooms/:roomId/messages` (`limit=30`) | `Task 1`, `Task 2` | `server/tests/rooms.test.ts` | REST-only; no Socket.io, no `beforeCursor`/`afterCursor` yet | `Done` | `a02b9b7` | `Pass` | `Pass` |
-| **Task 5** | **Sprint 2**<br>Tue Dec 8, 2026 | `formatters.ts`, `useChatStore` (`#general` auto-select, `AbortController` + `roomSwitchSeq`), `Sidebar`, `RoomItem`, `CreateRoomModal`, `ChatHeader`, read-only `MessageList` & `MessageBubble`, dark two-pane `ChatPage` | `Task 3`, `Task 4` | `client/src/stores/useChatStore.rooms.test.ts` | 100% REST-driven; no Socket.io, no `MessageComposer`, no UI kits | `Pending` | `—` | `—` | `—` |
+| **Task 5** | **Sprint 2**<br>Tue Dec 8, 2026 | `formatters.ts`, `useChatStore` (`#general` auto-select, `AbortController` + `roomSwitchSeq`), `Sidebar`, `RoomItem`, `CreateRoomModal`, `ChatHeader`, read-only `MessageList` & `MessageBubble`, dark two-pane `ChatPage` | `Task 3`, `Task 4` | `client/src/stores/useChatStore.rooms.test.ts` | 100% REST-driven; no Socket.io, no `MessageComposer`, no UI kits | `Done` | `4938a31` | `Pass` | `Pass` |
 | **Task 6** | **Sprint 3**<br>Wed Dec 9, 2026 | `createSocketServer`, `socketAuthMiddleware` (HS256 + `.lean()` DB lookup), single-room `room:join` / `room:leave`, `room:created` broadcast from `POST /api/rooms`, graceful `cleanup()` | `Task 2`, `Task 4` | `server/tests/socket-auth-rooms.test.ts` | No `message:send`, no presence, no typing yet | `Pending` | `—` | `—` | `—` |
 | **Task 7** | **Sprint 3**<br>Wed Dec 9, 2026 | `messageService.createMessage` (`E11000` dedupe returning canonical `MessageDTO` + `isDuplicate`), `message:send` handler (`NOT_IN_ROOM`, `Room.lastMessageAt`, conditional `message:new`) | `Task 4`, `Task 6` | `server/tests/realtime-messaging.test.ts` | No presence, no typing, no sliding-window rate limiter yet | `Pending` | `—` | `—` | `—` |
 | **Task 8** | **Sprint 3**<br>Wed Dec 9, 2026 | `useSocketStore`, singleton `socketService` (auto `room:join` on every `connect`, `10_000ms` ack `TIMEOUT`), `MessageComposer`, optimistic `sending`/`sent`/`failed`, offline short-circuit, canonical `(createdAt, id)` late-retry sort, `300`-msg cap | `Task 5`, `Task 7` | `client/src/stores/useChatStore.messaging.test.ts` | No socket in React state/Context; reuse `clientMessageId` on retry; no typing/presence | `Pending` | `—` | `—` | `—` |
@@ -55,9 +55,9 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 - [x] Passwords hash with `bcryptjs` cost `12`; Tab 1 Demo Alex and Tab 2 Demo Maya stay isolated across reloads via `sessionStorage['pulsechat_token']`.
 
 ### Sprint 2 — Tue, Dec 8, 2026 (`Tasks 4–5`)
-- [ ] `server/tests/rooms.test.ts` and `client/src/stores/useChatStore.rooms.test.ts` pass; both `typecheck` gates green.
-- [ ] Login auto-selects `#general` (`sortOrder` pinned `#general`, `#random`, `#engineering`); creating a room persists, switches view, and handles duplicate slug `409` inline.
-- [ ] Dark-mode two-pane desktop shell (`1280×800`) displays locked hex tokens with zero horizontal overflow.
+- [x] `server/tests/rooms.test.ts` and `client/src/stores/useChatStore.rooms.test.ts` pass; both `typecheck` gates green.
+- [x] Login auto-selects `#general` (`sortOrder` pinned `#general`, `#random`, `#engineering`); creating a room persists, switches view, and handles duplicate slug `409` inline.
+- [x] Dark-mode two-pane desktop shell (`1280×800`) displays locked hex tokens with zero horizontal overflow.
 
 ### Sprint 3 — Wed, Dec 9, 2026 (`Tasks 6–8`)
 - [ ] `socket-auth-rooms.test.ts`, `realtime-messaging.test.ts`, and `useChatStore.messaging.test.ts` pass; both `typecheck` gates green.
