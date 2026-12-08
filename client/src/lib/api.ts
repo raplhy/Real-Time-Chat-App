@@ -72,7 +72,8 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions = {}): Pro
     }
   }
 
-  const trackColdStart = shouldTrackColdStart(path);
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const trackColdStart = shouldTrackColdStart(normalizedPath);
   const requestId = Symbol('cold-start-request');
   let coldStartTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -86,7 +87,6 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions = {}): Pro
     }, COLD_START_THRESHOLD_MS);
   }
 
-  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   const url = `${getApiBaseUrl()}${normalizedPath}`;
 
   try {

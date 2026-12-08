@@ -1,8 +1,10 @@
-/** @type {import('tailwindcss').Config} */
+﻿/** @type {import('tailwindcss').Config} */
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
-    extend: {},
+    extend: {
+      opacity: { 12: '0.12' },
+    },
   },
   plugins: [],
 };
