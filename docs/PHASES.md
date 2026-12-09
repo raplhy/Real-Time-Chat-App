@@ -13,13 +13,13 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 ### Current Status Dashboard
 | Field | Current Value |
 | :--- | :--- |
-| **Last Updated** | `2026-12-08` |
+| **Last Updated** | `2026-12-09` |
 | **Documentation Phase** | **Complete** (`6 / 6` locked source docs + `2 / 2` living trackers audited) |
-| **Implementation Progress** | `5 / 15` tasks completed (`33.3%`) |
-| **Active Sprint** | `Sprint 3` — Wed, Dec 9, 2026 *(Not Started; Sprint 2 Complete)* |
-| **Next Executable Task** | **`Task 6`** — `createSocketServer`, `socketAuthMiddleware` (HS256 + `.lean()` DB lookup), single-room `room:join` / `room:leave`, `room:created` broadcast from `POST /api/rooms`, graceful `cleanup()` |
+| **Implementation Progress** | `6 / 15` tasks completed (`40.0%`) |
+| **Active Sprint** | `Sprint 3` — Wed, Dec 9, 2026 *(In Progress — Task 6 Done)* |
+| **Next Executable Task** | **`Task 7`** — `messageService.createMessage` (`E11000` dedupe returning canonical `MessageDTO` + `isDuplicate`), `message:send` handler (`NOT_IN_ROOM`, `Room.lastMessageAt`, conditional `message:new`) |
 | **Execution Mode** | **Subagent-driven** |
-| **Review Focus Pins Green** | `0 / 5` |
+| **Review Focus Pins Green** | `1 / 5` |
 
 ---
 
@@ -32,7 +32,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | **Task 3** | **Sprint 1**<br>Mon Dec 7, 2026 | `client/` Vite + React 18 + TS + Tailwind + Vitest scaffold, `index.css` 16-hex tokens, mirrored `contracts.ts`, `api.ts`, `useAuthStore` (`sessionStorage['pulsechat_token']`), `LoginPage` (Demo Alex/Maya), `RegisterPage`, auth placeholder `ChatPage` | `Task 2` | `client/src/stores/useAuthStore.test.ts` | Keep `ChatPage` placeholder; no rooms UI, no Socket.io, no `localStorage` | `Done` | `ab6ee94` | `Pass` | `Pass` |
 | **Task 4** | **Sprint 2**<br>Tue Dec 8, 2026 | `lib/sanitize.ts` (`sanitizeText`), Rooms REST API (`GET /api/rooms` pinned `sortOrder`, `POST /api/rooms`), baseline `GET /api/rooms/:roomId/messages` (`limit=30`) | `Task 1`, `Task 2` | `server/tests/rooms.test.ts` | REST-only; no Socket.io, no `beforeCursor`/`afterCursor` yet | `Done` | `a02b9b7` | `Pass` | `Pass` |
 | **Task 5** | **Sprint 2**<br>Tue Dec 8, 2026 | `formatters.ts`, `useChatStore` (`#general` auto-select, `AbortController` + `roomSwitchSeq`), `Sidebar`, `RoomItem`, `CreateRoomModal`, `ChatHeader`, read-only `MessageList` & `MessageBubble`, dark two-pane `ChatPage` | `Task 3`, `Task 4` | `client/src/stores/useChatStore.rooms.test.ts` | 100% REST-driven; no Socket.io, no `MessageComposer`, no UI kits | `Done` | `4938a31` | `Pass` | `Pass` |
-| **Task 6** | **Sprint 3**<br>Wed Dec 9, 2026 | `createSocketServer`, `socketAuthMiddleware` (HS256 + `.lean()` DB lookup), single-room `room:join` / `room:leave`, `room:created` broadcast from `POST /api/rooms`, graceful `cleanup()` | `Task 2`, `Task 4` | `server/tests/socket-auth-rooms.test.ts` | No `message:send`, no presence, no typing yet | `Pending` | `—` | `—` | `—` |
+| **Task 6** | **Sprint 3**<br>Wed Dec 9, 2026 | `createSocketServer`, `socketAuthMiddleware` (HS256 + `.lean()` DB lookup), single-room `room:join` / `room:leave`, `room:created` broadcast from `POST /api/rooms`, graceful `cleanup()` | `Task 2`, `Task 4` | `server/tests/socket-auth-rooms.test.ts` | No `message:send`, no presence, no typing yet | `Done` | `af6d3b2` | `Pass` | `Pass` |
 | **Task 7** | **Sprint 3**<br>Wed Dec 9, 2026 | `messageService.createMessage` (`E11000` dedupe returning canonical `MessageDTO` + `isDuplicate`), `message:send` handler (`NOT_IN_ROOM`, `Room.lastMessageAt`, conditional `message:new`) | `Task 4`, `Task 6` | `server/tests/realtime-messaging.test.ts` | No presence, no typing, no sliding-window rate limiter yet | `Pending` | `—` | `—` | `—` |
 | **Task 8** | **Sprint 3**<br>Wed Dec 9, 2026 | `useSocketStore`, singleton `socketService` (auto `room:join` on every `connect`, `10_000ms` ack `TIMEOUT`), `MessageComposer`, optimistic `sending`/`sent`/`failed`, offline short-circuit, canonical `(createdAt, id)` late-retry sort, `300`-msg cap | `Task 5`, `Task 7` | `client/src/stores/useChatStore.messaging.test.ts` | No socket in React state/Context; reuse `clientMessageId` on retry; no typing/presence | `Pending` | `—` | `—` | `—` |
 | **Task 9** | **Sprint 4**<br>Thu Dec 10, 2026 | `parseCompositeCursor`, full `beforeCursor`/`afterCursor` pagination & `nextCursor` rules, `loadOlderMessages`, `syncMissedMessages`, `MessageList` scroll-anchor preservation + `120px` smart auto-scroll + `"New messages ↓"` pill | `Task 7`, `Task 8` | `server/tests/pagination.test.ts`<br>`client/src/stores/useChatStore.sync.test.ts` | Never use MongoDB `.skip()`; no typing indicators yet | `Pending` | `—` | `—` | `—` |
@@ -108,7 +108,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | :-: | :--- | :--- | :--- | :--- | :---: |
 | **1** | Control-character / whitespace-only payloads (`"\u0000\u0007  \n\t"`) | `Task 4`, `Task 7` | `server/tests/rooms.test.ts`<br>`server/tests/realtime-messaging.test.ts` | Rejected with `VALIDATION_ERROR` (`400` REST / Socket ack) after `sanitizeText` + trim; zero invisible records saved | `Partial` — REST half verified in Task 4 (`server/tests/rooms.test.ts`); overall stays partial until Socket `message:send` is verified in Task 7 |
 | **2** | Malformed composite cursors, dual `beforeCursor`+`afterCursor`, or invalid `ObjectId` params | `Task 4`, `Task 9` | `server/tests/rooms.test.ts`<br>`server/tests/pagination.test.ts` | Returns `400 VALIDATION_ERROR` cleanly; never throws `500 CastError` | `Partial` — `roomId` ObjectId half verified in Task 4 (`server/tests/rooms.test.ts`); overall stays partial until composite cursor validation is verified in Task 9 |
-| **3** | Valid, unexpired JWT belonging to a deleted user | `Task 2`, `Task 6` | `server/tests/auth.test.ts`<br>`server/tests/socket-auth-rooms.test.ts` | Rejected with `401 AUTH_INVALID` on `GET /api/auth/me` and `AUTH_INVALID` on Socket handshake | `Partial` — REST half verified in Task 2 (`server/tests/auth.test.ts`); overall stays partial until Socket handshake is verified in Task 6 |
+| **3** | Valid, unexpired JWT belonging to a deleted user | `Task 2`, `Task 6` | `server/tests/auth.test.ts`<br>`server/tests/socket-auth-rooms.test.ts` | Rejected with `401 AUTH_INVALID` on `GET /api/auth/me` and `AUTH_INVALID` on Socket handshake | `Verified` — REST half in `server/tests/auth.test.ts` (Task 2) and Socket handshake half in `server/tests/socket-auth-rooms.test.ts` (Task 6) |
 | **4** | Same-millisecond `createdAt` tie across a pagination boundary | `Task 9` | `server/tests/pagination.test.ts` | Composite `(createdAt, _id)` tie-break returns every message once with zero skips or duplicates across `beforeCursor` & `afterCursor` | `Pending` |
 | **5** | Multi-tab same-user typing tab close (Tab 1 types & closes while Tab 2 stays open) | `Task 11` | `server/tests/typing.test.ts` | `typingStore.clearSocket` clears typing immediately on Tab 1 disconnect while `presenceStore` keeps user online via Tab 2 | `Pending` |
 
