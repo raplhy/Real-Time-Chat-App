@@ -1,6 +1,8 @@
 import { AppError } from '../lib/AppError';
+import * as messageService from '../services/messageService';
 import * as roomService from '../services/roomService';
 import type {
+  MessageSendAck,
   RoomJoinAck,
   RoomLeaveAck,
   SocketAckError,
@@ -20,14 +22,49 @@ function parseRoomId(payload: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+function parseMessageSendPayload(
+  payload: unknown
+): { roomId: string; content: string; clientMessageId: string } | null {
+  if (typeof payload !== 'object' || payload === null) {
+    return null;
+  }
+  const { roomId, content, clientMessageId } = payload as {
+    roomId?: unknown;
+    content?: unknown;
+    clientMessageId?: unknown;
+  };
+  if (
+    typeof roomId !== 'string' ||
+    typeof content !== 'string' ||
+    typeof clientMessageId !== 'string'
+  ) {
+    return null;
+  }
+  const trimmedRoomId = roomId.trim();
+  if (trimmedRoomId.length === 0) {
+    return null;
+  }
+  return {
+    roomId: trimmedRoomId,
+    content,
+    clientMessageId,
+  };
+}
+
 function toSocketAckError(err: unknown): SocketAckError {
   if (err instanceof AppError) {
-    const code: SocketErrorCode =
+    let code: SocketErrorCode;
+    if (err.code === 'CONFLICT') {
+      code = 'VALIDATION_ERROR';
+    } else if (
       err.code === 'VALIDATION_ERROR' ||
       err.code === 'NOT_FOUND' ||
       err.code === 'RATE_LIMITED'
-        ? err.code
-        : 'INTERNAL_ERROR';
+    ) {
+      code = err.code;
+    } else {
+      code = 'INTERNAL_ERROR';
+    }
     return {
       ok: false,
       error: {
@@ -45,7 +82,7 @@ function toSocketAckError(err: unknown): SocketAckError {
   };
 }
 
-export function registerSocketHandlers(_io: TypedServer, socket: TypedSocket): void {
+export function registerSocketHandlers(io: TypedServer, socket: TypedSocket): void {
   let roomOpChain: Promise<void> = Promise.resolve();
 
   const enqueueRoomOp = (op: () => Promise<void>): void => {
@@ -135,6 +172,60 @@ export function registerSocketHandlers(_io: TypedServer, socket: TypedSocket): v
         respond(toSocketAckError(err));
       }
     });
+  });
+
+  socket.on('message:send', async (payload, ack) => {
+    const respond = (res: MessageSendAck): void => {
+      if (typeof ack === 'function') {
+        ack(res);
+      }
+    };
+
+    try {
+      await roomOpChain;
+
+      const parsed = parseMessageSendPayload(payload);
+      if (!parsed) {
+        respond({
+          ok: false,
+          error: {
+            code: 'VALIDATION_ERROR',
+            message: 'Invalid message payload',
+          },
+        });
+        return;
+      }
+
+      if (socket.disconnected) {
+        return;
+      }
+
+      if (socket.data.currentRoomId !== parsed.roomId) {
+        respond({
+          ok: false,
+          error: {
+            code: 'NOT_IN_ROOM',
+            message: 'Join room before sending',
+          },
+        });
+        return;
+      }
+
+      const { message, isDuplicate } = await messageService.createMessage({
+        roomId: parsed.roomId,
+        sender: socket.data.user,
+        content: parsed.content,
+        clientMessageId: parsed.clientMessageId,
+      });
+
+      if (!isDuplicate) {
+        io.to(parsed.roomId).emit('message:new', { message });
+      }
+
+      respond(isDuplicate ? { ok: true, message, isDuplicate: true } : { ok: true, message });
+    } catch (err) {
+      respond(toSocketAckError(err));
+    }
   });
 
   socket.on('disconnect', () => {

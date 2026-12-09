@@ -1,8 +1,10 @@
 import { Types } from 'mongoose';
 import { z } from 'zod';
 import { AppError } from '../lib/AppError';
+import { sanitizeText } from '../lib/sanitize';
 import { Message, type MessageDoc } from '../models/Message';
-import type { MessageDTO } from '../types/contracts';
+import { Room } from '../models/Room';
+import type { MessageDTO, PresenceUser } from '../types/contracts';
 import { findRoomOrThrow } from './roomService';
 
 export const getRoomMessagesQuerySchema = z.object({
@@ -29,6 +31,22 @@ export interface MessagesPageResult {
   messages: MessageDTO[];
   hasMore: boolean;
   nextCursor: string | null;
+}
+
+export interface CreateMessageInput {
+  roomId: string;
+  sender: PresenceUser;
+  content: string;
+  clientMessageId: string;
+}
+
+export interface CreateMessageResult {
+  message: MessageDTO;
+  isDuplicate: boolean;
+}
+
+function isDuplicateKeyError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 11000;
 }
 
 export function toMessageDTO(doc: MessageLike): MessageDTO {
@@ -82,4 +100,76 @@ export async function getRoomMessages(
     hasMore,
     nextCursor,
   };
+}
+
+export async function createMessage(input: CreateMessageInput): Promise<CreateMessageResult> {
+  if (!Types.ObjectId.isValid(input.roomId)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid room ID', {
+      roomId: ['Invalid room ID'],
+    });
+  }
+  if (!Types.ObjectId.isValid(input.sender.id)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid sender ID', {
+      senderId: ['Invalid sender ID'],
+    });
+  }
+
+  const content = sanitizeText(input.content, { allowNewlines: true });
+  const clientMessageId = input.clientMessageId.trim();
+
+  const details: Record<string, string[]> = {};
+  if (content.length < 1 || content.length > 2000) {
+    details.content = ['Message content must be between 1 and 2000 characters'];
+  }
+  if (clientMessageId.length < 1 || clientMessageId.length > 64) {
+    details.clientMessageId = ['clientMessageId must be between 1 and 64 characters'];
+  }
+  if (Object.keys(details).length > 0) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Validation failed', details);
+  }
+
+  const roomObjectId = new Types.ObjectId(input.roomId);
+  const senderObjectId = new Types.ObjectId(input.sender.id);
+
+  try {
+    const doc = await Message.create({
+      roomId: roomObjectId,
+      senderId: senderObjectId,
+      senderSnapshot: {
+        username: input.sender.username,
+        avatarColor: input.sender.avatarColor,
+      },
+      content,
+      clientMessageId,
+    });
+
+    await Room.updateOne({ _id: doc.roomId }, { $max: { lastMessageAt: doc.createdAt } });
+
+    return {
+      message: toMessageDTO(doc),
+      isDuplicate: false,
+    };
+  } catch (err) {
+    if (isDuplicateKeyError(err)) {
+      const existing = await Message.findOne({ roomId: roomObjectId, clientMessageId })
+        .select(
+          '_id roomId clientMessageId senderId senderSnapshot.username senderSnapshot.avatarColor content createdAt'
+        )
+        .lean();
+
+      if (!existing) {
+        throw err;
+      }
+      if (existing.senderId.toString() !== input.sender.id) {
+        throw new AppError(409, 'CONFLICT', 'clientMessageId already belongs to another user');
+      }
+
+      return {
+        message: toMessageDTO(existing),
+        isDuplicate: true,
+      };
+    }
+
+    throw err;
+  }
 }
