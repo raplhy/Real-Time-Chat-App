@@ -3,11 +3,14 @@ import { MessageSquare } from 'lucide-react';
 import { Sidebar } from '../components/layout/Sidebar';
 import { ChatHeader } from '../components/chat/ChatHeader';
 import { MessageList } from '../components/chat/MessageList';
+import { MessageComposer } from '../components/chat/MessageComposer';
 import { CreateRoomModal } from '../components/rooms/CreateRoomModal';
+import { socketService } from '../lib/socketService';
 import { useAuthStore } from '../stores/useAuthStore';
 import { useChatStore } from '../stores/useChatStore';
 
 export function ChatPage() {
+  const token = useAuthStore((s) => s.token);
   const logout = useAuthStore((s) => s.logout);
   const [modalOpen, setModalOpen] = useState(false);
   const newRoomRef = useRef<HTMLButtonElement>(null);
@@ -17,8 +20,15 @@ export function ChatPage() {
     void useChatStore.getState().fetchRooms();
   }, []);
 
+  useEffect(() => {
+    if (!token) return;
+    socketService.connect(token);
+    return () => {
+      socketService.disconnect();
+    };
+  }, [token]);
+
   const handleLogout = () => {
-    useChatStore.getState().reset();
     logout();
   };
 
@@ -39,6 +49,7 @@ export function ChatPage() {
             <span className="sr-only">Select a room</span>
           </div>
         )}
+        <MessageComposer />
       </main>
       <CreateRoomModal
         isOpen={modalOpen}

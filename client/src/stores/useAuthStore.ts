@@ -1,6 +1,9 @@
 import { create } from 'zustand';
 import { ApiError, TOKEN_STORAGE_KEY, apiFetch } from '../lib/api';
+import { socketService } from '../lib/socketService';
 import type { UserDTO } from '../types/contracts';
+import { useChatStore } from './useChatStore';
+import { useSocketStore } from './useSocketStore';
 
 export { TOKEN_STORAGE_KEY };
 
@@ -130,6 +133,13 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: (banner) => {
+    const activeRoomId = useChatStore.getState().activeRoomId;
+    if (activeRoomId && socketService.isConnected()) {
+      socketService.leaveRoom(activeRoomId);
+    }
+    socketService.disconnect();
+    useSocketStore.getState().reset();
+    useChatStore.getState().reset();
     window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
     set({
       user: null,

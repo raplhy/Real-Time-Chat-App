@@ -3,7 +3,15 @@ import { LogOut, MessageSquare, Plus } from 'lucide-react';
 import { RoomItem } from '../rooms/RoomItem';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { useChatStore } from '../../stores/useChatStore';
+import { useSocketStore, type SocketStatus } from '../../stores/useSocketStore';
 import { getAvatarTextColor } from '../../lib/formatters';
+
+const SOCKET_STATUS_META: Record<SocketStatus, { colorClass: string; label: string }> = {
+  connected: { colorClass: 'bg-[#22C55E]', label: 'Online' },
+  connecting: { colorClass: 'bg-[#F59E0B]', label: 'Connecting' },
+  reconnecting: { colorClass: 'bg-[#F59E0B]', label: 'Reconnecting' },
+  disconnected: { colorClass: 'bg-[#F87171]', label: 'Offline' },
+};
 
 interface SidebarProps {
   onNewRoom: () => void;
@@ -18,6 +26,8 @@ export function Sidebar({ onNewRoom, onLogout, newRoomButtonRef }: SidebarProps)
   const roomsError = useChatStore((s) => s.roomsError);
   const activeRoomId = useChatStore((s) => s.activeRoomId);
   const onlineCountByRoom = useChatStore((s) => s.onlineCountByRoom);
+  const socketStatus = useSocketStore((s) => s.status);
+  const statusMeta = SOCKET_STATUS_META[socketStatus];
 
   return (
     <aside
@@ -29,7 +39,11 @@ export function Sidebar({ onNewRoom, onLogout, newRoomButtonRef }: SidebarProps)
           <MessageSquare className="h-5 w-5 text-[#2DD4BF]" strokeWidth={1.75} aria-hidden="true" />
           <span className="text-base font-semibold text-[#F8FAFC]">PulseChat</span>
         </div>
-        <span className="h-2 w-2 rounded-full bg-[#22C55E]" role="img" aria-label="Online" />
+        <span
+          className={`h-2 w-2 rounded-full ${statusMeta.colorClass}`}
+          role="img"
+          aria-label={statusMeta.label}
+        />
       </div>
 
       <nav aria-label="Channels" className="flex-1 overflow-y-auto px-2 py-3">
