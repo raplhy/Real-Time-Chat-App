@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
+import { getSocketServer } from '../app';
 import { AppError } from '../lib/AppError';
 import * as roomService from '../services/roomService';
 
@@ -29,6 +30,8 @@ export async function createRoom(
       req.body as roomService.CreateRoomInput,
       req.user.id
     );
+    const io = getSocketServer(req.app);
+    io?.emit('room:created', { room });
     res.status(201).json({ room });
   } catch (err) {
     next(err);

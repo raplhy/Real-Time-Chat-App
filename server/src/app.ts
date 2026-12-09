@@ -1,13 +1,23 @@
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, { type Application, type Express } from 'express';
 import helmet from 'helmet';
 import { env } from './config/env';
 import { AppError } from './lib/AppError';
 import { errorHandler } from './middleware/errorHandler';
 import { apiRouter } from './routes';
+import type { TypedServer } from './sockets';
 
 export interface CreateAppOptions {
   enableRateLimit?: boolean;
+}
+
+export function attachSocketServer(app: Application, io: TypedServer): void {
+  app.set('io', io);
+}
+
+export function getSocketServer(app: Application): TypedServer | undefined {
+  const io: unknown = app.get('io');
+  return io ? (io as TypedServer) : undefined;
 }
 
 export function createApp(_opts: CreateAppOptions = {}): Express {
