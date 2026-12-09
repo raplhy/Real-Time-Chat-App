@@ -15,9 +15,9 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | :--- | :--- |
 | **Last Updated** | `2026-12-09` |
 | **Documentation Phase** | **Complete** (`6 / 6` locked source docs + `2 / 2` living trackers audited) |
-| **Implementation Progress** | `7 / 15` tasks completed (`46.7%`) |
-| **Active Sprint** | `Sprint 3` — Wed, Dec 9, 2026 *(In Progress — Tasks 6–7 Done)* |
-| **Next Executable Task** | **`Task 8`** — `useSocketStore`, singleton `socketService` (auto `room:join` on every `connect`, `10_000ms` ack `TIMEOUT`), `MessageComposer`, optimistic `sending`/`sent`/`failed`, offline short-circuit, canonical `(createdAt, id)` late-retry sort, `300`-msg cap |
+| **Implementation Progress** | `8 / 15` tasks completed (`53.3%`) |
+| **Active Sprint** | `Sprint 4` — Thu, Dec 10, 2026 *(Not Started; Sprint 3 Complete)* |
+| **Next Executable Task** | **`Task 9`** — `parseCompositeCursor`, full `beforeCursor`/`afterCursor` pagination & `nextCursor` rules, `loadOlderMessages`, `syncMissedMessages`, `MessageList` scroll-anchor preservation + `120px` smart auto-scroll + `"New messages ↓"` pill |
 | **Execution Mode** | **Subagent-driven** |
 | **Review Focus Pins Green** | `2 / 5` |
 
@@ -34,7 +34,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | **Task 5** | **Sprint 2**<br>Tue Dec 8, 2026 | `formatters.ts`, `useChatStore` (`#general` auto-select, `AbortController` + `roomSwitchSeq`), `Sidebar`, `RoomItem`, `CreateRoomModal`, `ChatHeader`, read-only `MessageList` & `MessageBubble`, dark two-pane `ChatPage` | `Task 3`, `Task 4` | `client/src/stores/useChatStore.rooms.test.ts` | 100% REST-driven; no Socket.io, no `MessageComposer`, no UI kits | `Done` | `4938a31` | `Pass` | `Pass` |
 | **Task 6** | **Sprint 3**<br>Wed Dec 9, 2026 | `createSocketServer`, `socketAuthMiddleware` (HS256 + `.lean()` DB lookup), single-room `room:join` / `room:leave`, `room:created` broadcast from `POST /api/rooms`, graceful `cleanup()` | `Task 2`, `Task 4` | `server/tests/socket-auth-rooms.test.ts` | No `message:send`, no presence, no typing yet | `Done` | `af6d3b2` | `Pass` | `Pass` |
 | **Task 7** | **Sprint 3**<br>Wed Dec 9, 2026 | `messageService.createMessage` (`E11000` dedupe returning canonical `MessageDTO` + `isDuplicate`), `message:send` handler (`NOT_IN_ROOM`, `Room.lastMessageAt`, conditional `message:new`) | `Task 4`, `Task 6` | `server/tests/realtime-messaging.test.ts` | No presence, no typing, no sliding-window rate limiter yet | `Done` | `cab9193` | `Pass` | `Pass` |
-| **Task 8** | **Sprint 3**<br>Wed Dec 9, 2026 | `useSocketStore`, singleton `socketService` (auto `room:join` on every `connect`, `10_000ms` ack `TIMEOUT`), `MessageComposer`, optimistic `sending`/`sent`/`failed`, offline short-circuit, canonical `(createdAt, id)` late-retry sort, `300`-msg cap | `Task 5`, `Task 7` | `client/src/stores/useChatStore.messaging.test.ts` | No socket in React state/Context; reuse `clientMessageId` on retry; no typing/presence | `Pending` | `—` | `—` | `—` |
+| **Task 8** | **Sprint 3**<br>Wed Dec 9, 2026 | `useSocketStore`, singleton `socketService` (auto `room:join` on every `connect`, `10_000ms` ack `TIMEOUT`), `MessageComposer`, optimistic `sending`/`sent`/`failed`, offline short-circuit, canonical `(createdAt, id)` late-retry sort, `300`-msg cap | `Task 5`, `Task 7` | `client/src/stores/useChatStore.messaging.test.ts` | No socket in React state/Context; reuse `clientMessageId` on retry; no typing/presence | `Done` | `0894bd3` | `Pass` | `Pass` |
 | **Task 9** | **Sprint 4**<br>Thu Dec 10, 2026 | `parseCompositeCursor`, full `beforeCursor`/`afterCursor` pagination & `nextCursor` rules, `loadOlderMessages`, `syncMissedMessages`, `MessageList` scroll-anchor preservation + `120px` smart auto-scroll + `"New messages ↓"` pill | `Task 7`, `Task 8` | `server/tests/pagination.test.ts`<br>`client/src/stores/useChatStore.sync.test.ts` | Never use MongoDB `.skip()`; no typing indicators yet | `Pending` | `—` | `—` | `—` |
 | **Task 10** | **Sprint 4**<br>Thu Dec 10, 2026 | `PresenceStore` multi-tab deduplication, `presence:room_users` + global `room:presence_count`, `GET /api/rooms` `onlineCount`, `PresencePopover`, `ChatHeader` online pill, `RoomItem` count badge | `Task 6`, `Task 8` | `server/tests/presence.test.ts` | Never re-fetch `GET /api/rooms` on presence events; no typing indicators yet | `Pending` | `—` | `—` | `—` |
 | **Task 11** | **Sprint 5**<br>Fri Dec 11, 2026 | Server `TypingStore` (`4000ms` TTL + per-socket `clearSocket` + `clearAll()`), `typing:start`/`typing:stop`/auto-clear, isolated `TypingIndicator` (`h-6`), `MessageComposer` `1500ms`/`2000ms` throttle/debounce, `formatTypingBanner` | `Task 10` | `server/tests/typing.test.ts`<br>`client/src/lib/formatters.test.ts` | Canonical `typingUsers[]` snapshots only (no deltas); never lift typing state into `ChatPage` | `Pending` | `—` | `—` | `—` |
@@ -60,9 +60,9 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 - [x] Dark-mode two-pane desktop shell (`1280×800`) displays locked hex tokens with zero horizontal overflow.
 
 ### Sprint 3 — Wed, Dec 9, 2026 (`Tasks 6–8`)
-- [ ] `socket-auth-rooms.test.ts`, `realtime-messaging.test.ts`, and `useChatStore.messaging.test.ts` pass; both `typecheck` gates green.
-- [ ] Unauthenticated/invalid/deleted-user sockets rejected at handshake; live messaging works within room and is strictly isolated across rooms.
-- [ ] `room:created` updates Tab 2 sidebar live; stopping backend transitions send to `failed`, and Retry after restart reuses `clientMessageId` with zero DB duplicates (`E11000`).
+- [x] `socket-auth-rooms.test.ts`, `realtime-messaging.test.ts`, and `useChatStore.messaging.test.ts` pass; both `typecheck` gates green.
+- [x] Unauthenticated/invalid/deleted-user sockets rejected at handshake; live messaging works within room and is strictly isolated across rooms.
+- [x] `room:created` updates Tab 2 sidebar live; stopping backend transitions send to `failed`, and Retry after restart reuses `clientMessageId` with zero DB duplicates (`E11000`).
 
 ### Sprint 4 — Thu, Dec 10, 2026 (`Tasks 9–10`)
 - [ ] `pagination.test.ts`, `useChatStore.sync.test.ts`, and `presence.test.ts` pass; both `typecheck` gates green.
