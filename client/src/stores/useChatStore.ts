@@ -1,7 +1,13 @@
 import { create } from 'zustand';
 import { ApiError, apiFetch, fetchRoomMessages } from '../lib/api';
 import { socketService } from '../lib/socketService';
-import type { ClientMessage, MessageDTO, MessageSendAck, RoomDTO } from '../types/contracts';
+import type {
+  ClientMessage,
+  MessageDTO,
+  MessageSendAck,
+  PresenceUser,
+  RoomDTO,
+} from '../types/contracts';
 import { useAuthStore } from './useAuthStore';
 
 export interface RoomMessagesState {
@@ -28,12 +34,15 @@ export interface ChatState {
   roomSwitchSeq: number;
   messagesByRoom: Record<string, RoomMessagesState>;
   onlineCountByRoom: Record<string, number>;
+  onlineUsersByRoom: Record<string, PresenceUser[]>;
   fetchRooms: () => Promise<void>;
   createRoom: (input: CreateRoomInput) => Promise<RoomDTO>;
   switchRoom: (roomId: string) => Promise<void>;
   loadOlderMessages: (roomId: string) => Promise<void>;
   syncMissedMessages: (roomId: string) => Promise<void>;
   appendRoom: (room: RoomDTO) => void;
+  setRoomPresence: (roomId: string, users: PresenceUser[], count?: number) => void;
+  setRoomOnlineCount: (roomId: string, count: number) => void;
   sendMessage: (content: string) => void;
   retryMessage: (roomId: string, clientMessageId: string) => void;
   dismissFailedMessage: (roomId: string, clientMessageId: string) => void;
@@ -56,6 +65,7 @@ const OFFLINE_ERROR_MESSAGE = 'Offline — click Retry once reconnected';
 let activeFetchController: AbortController | null = null;
 let resetEpoch = 0;
 let fallbackIdCounter = 0;
+let presenceVersionByRoom: Record<string, number> = {};
 
 function generateClientMessageId(): string {
   if (typeof globalThis.crypto?.randomUUID === 'function') {
@@ -174,21 +184,31 @@ export const useChatStore = create<ChatState>((set, get) => {
     roomSwitchSeq: 0,
     messagesByRoom: {},
     onlineCountByRoom: {},
+    onlineUsersByRoom: {},
 
     fetchRooms: async () => {
       const epoch = resetEpoch;
       const startSeq = get().roomSwitchSeq;
+      const snapshotVersions = { ...presenceVersionByRoom };
       set({ roomsLoading: true, roomsError: null });
       try {
         const data = await apiFetch<RoomsResponse>('/api/rooms');
         if (resetEpoch !== epoch) return;
-        const onlineCountByRoom: Record<string, number> = {};
-        for (const r of data.rooms) onlineCountByRoom[r.id] = r.onlineCount;
-        set((s) => ({
-          rooms: data.rooms,
-          roomsLoading: false,
-          onlineCountByRoom: { ...onlineCountByRoom, ...s.onlineCountByRoom },
-        }));
+        set((s) => {
+          const nextCounts: Record<string, number> = { ...s.onlineCountByRoom };
+          for (const r of data.rooms) {
+            const startVer = snapshotVersions[r.id] ?? 0;
+            const currentVer = presenceVersionByRoom[r.id] ?? 0;
+            if (currentVer === startVer) {
+              nextCounts[r.id] = r.onlineCount;
+            }
+          }
+          return {
+            rooms: data.rooms,
+            roomsLoading: false,
+            onlineCountByRoom: nextCounts,
+          };
+        });
         if (get().roomSwitchSeq !== startSeq) return;
         const target = data.rooms.find((r) => r.slug === 'general') ?? data.rooms[0];
         if (target) await get().switchRoom(target.id);
@@ -358,6 +378,25 @@ export const useChatStore = create<ChatState>((set, get) => {
       );
     },
 
+    setRoomPresence: (roomId, users, count) => {
+      presenceVersionByRoom[roomId] = (presenceVersionByRoom[roomId] ?? 0) + 1;
+      const nextCount = count ?? users.length;
+      set((s) => ({
+        onlineUsersByRoom: { ...s.onlineUsersByRoom, [roomId]: users },
+        onlineCountByRoom: { ...s.onlineCountByRoom, [roomId]: nextCount },
+      }));
+    },
+
+    setRoomOnlineCount: (roomId, count) => {
+      presenceVersionByRoom[roomId] = (presenceVersionByRoom[roomId] ?? 0) + 1;
+      set((s) => ({
+        onlineCountByRoom: { ...s.onlineCountByRoom, [roomId]: count },
+        ...(count === 0
+          ? { onlineUsersByRoom: { ...s.onlineUsersByRoom, [roomId]: [] } }
+          : {}),
+      }));
+    },
+
     sendMessage: (content) => {
       const roomId = get().activeRoomId;
       const user = useAuthStore.getState().user;
@@ -479,6 +518,7 @@ export const useChatStore = create<ChatState>((set, get) => {
       resetEpoch += 1;
       activeFetchController?.abort();
       activeFetchController = null;
+      presenceVersionByRoom = {};
       set((s) => ({
         rooms: [],
         roomsLoading: false,
@@ -487,6 +527,7 @@ export const useChatStore = create<ChatState>((set, get) => {
         roomSwitchSeq: s.roomSwitchSeq + 1,
         messagesByRoom: {},
         onlineCountByRoom: {},
+        onlineUsersByRoom: {},
       }));
     },
   };

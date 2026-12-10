@@ -8,6 +8,7 @@ import type {
   SocketData,
 } from '../types/contracts';
 import { registerSocketHandlers } from './handlers';
+import { PresenceStore } from './presenceStore';
 import { socketAuthMiddleware } from './socketAuth';
 
 export type TypedServer = Server<
@@ -31,6 +32,7 @@ export interface CreateSocketServerOptions {
 
 export interface SocketServerBundle {
   io: TypedServer;
+  presenceStore: PresenceStore;
   cleanup: () => Promise<void>;
 }
 
@@ -54,16 +56,19 @@ export function createSocketServer(
     pingTimeout: 20000,
   });
 
+  const presenceStore = new PresenceStore();
+
   io.use((socket, next) => {
     void socketAuthMiddleware(socket, next);
   });
 
   io.on('connection', (socket) => {
-    registerSocketHandlers(io, socket);
+    registerSocketHandlers(io, socket, presenceStore);
   });
 
   let closePromise: Promise<void> | null = null;
   const cleanup = (): Promise<void> => {
+    presenceStore.clear();
     if (!closePromise) {
       closePromise = new Promise<void>((resolve) => {
         io.close(() => resolve());
@@ -72,5 +77,5 @@ export function createSocketServer(
     return closePromise;
   };
 
-  return { io, cleanup };
+  return { io, presenceStore, cleanup };
 }

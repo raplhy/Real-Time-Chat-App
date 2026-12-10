@@ -6,18 +6,31 @@ import { AppError } from './lib/AppError';
 import { errorHandler } from './middleware/errorHandler';
 import { apiRouter } from './routes';
 import type { TypedServer } from './sockets';
+import type { PresenceStore } from './sockets/presenceStore';
 
 export interface CreateAppOptions {
   enableRateLimit?: boolean;
 }
 
-export function attachSocketServer(app: Application, io: TypedServer): void {
+export function attachSocketServer(
+  app: Application,
+  io: TypedServer,
+  presenceStore?: PresenceStore
+): void {
   app.set('io', io);
+  if (presenceStore) {
+    app.set('presenceStore', presenceStore);
+  }
 }
 
 export function getSocketServer(app: Application): TypedServer | undefined {
   const io: unknown = app.get('io');
   return io ? (io as TypedServer) : undefined;
+}
+
+export function getPresenceStore(app: Application): PresenceStore | undefined {
+  const store: unknown = app.get('presenceStore');
+  return store ? (store as PresenceStore) : undefined;
 }
 
 export function createApp(_opts: CreateAppOptions = {}): Express {

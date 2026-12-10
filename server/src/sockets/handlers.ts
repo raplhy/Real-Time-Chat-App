@@ -9,6 +9,7 @@ import type {
   SocketErrorCode,
 } from '../types/contracts';
 import type { TypedServer, TypedSocket } from './index';
+import type { PresenceStore } from './presenceStore';
 
 function parseRoomId(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null) {
@@ -82,12 +83,32 @@ function toSocketAckError(err: unknown): SocketAckError {
   };
 }
 
-export function registerSocketHandlers(io: TypedServer, socket: TypedSocket): void {
+export function registerSocketHandlers(
+  io: TypedServer,
+  socket: TypedSocket,
+  presenceStore: PresenceStore
+): void {
   let roomOpChain: Promise<void> = Promise.resolve();
 
   const enqueueRoomOp = (op: () => Promise<void>): void => {
     roomOpChain = roomOpChain.then(op).catch(() => {
       // Operations handle their own errors and acks
+    });
+  };
+
+  const broadcastPresenceIfChanged = (
+    roomId: string,
+    result: { changed: boolean; count: number; users: import('../types/contracts').PresenceUser[] }
+  ): void => {
+    if (!result.changed) return;
+    io.to(roomId).emit('presence:room_users', {
+      roomId,
+      users: result.users,
+      count: result.count,
+    });
+    io.emit('room:presence_count', {
+      roomId,
+      count: result.count,
     });
   };
 
@@ -120,17 +141,32 @@ export function registerSocketHandlers(io: TypedServer, socket: TypedSocket): vo
         const previousRoomId = socket.data.currentRoomId;
         if (previousRoomId && previousRoomId !== room.id) {
           await socket.leave(previousRoomId);
+          const left = presenceStore.removeSocket(previousRoomId, socket.data.user.id, socket.id);
+          broadcastPresenceIfChanged(previousRoomId, left);
+        }
+
+        if (socket.disconnected) {
+          socket.data.currentRoomId = null;
+          return;
         }
 
         if (socket.data.currentRoomId !== room.id) {
           await socket.join(room.id);
+          if (socket.disconnected) {
+            await socket.leave(room.id);
+            socket.data.currentRoomId = null;
+            return;
+          }
           socket.data.currentRoomId = room.id;
         }
+
+        const joined = presenceStore.addSocket(room.id, socket.data.user, socket.id);
+        broadcastPresenceIfChanged(room.id, joined);
 
         respond({
           ok: true,
           roomId: room.id,
-          onlineUsers: [],
+          onlineUsers: joined.users,
           typingUsers: [],
         });
       } catch (err) {
@@ -166,6 +202,9 @@ export function registerSocketHandlers(io: TypedServer, socket: TypedSocket): vo
         if (socket.data.currentRoomId === roomId) {
           socket.data.currentRoomId = null;
         }
+
+        const left = presenceStore.removeSocket(roomId, socket.data.user.id, socket.id);
+        broadcastPresenceIfChanged(roomId, left);
 
         respond({ ok: true });
       } catch (err) {
@@ -229,6 +268,12 @@ export function registerSocketHandlers(io: TypedServer, socket: TypedSocket): vo
   });
 
   socket.on('disconnect', () => {
-    socket.data.currentRoomId = null;
+    enqueueRoomOp(async () => {
+      socket.data.currentRoomId = null;
+      const removals = presenceStore.removeSocketFromAll(socket.data.user.id, socket.id);
+      for (const removal of removals) {
+        broadcastPresenceIfChanged(removal.roomId, removal);
+      }
+    });
   });
 }

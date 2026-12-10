@@ -259,7 +259,7 @@ describe('Socket.io Auth, Single-Room Lifecycle & room:created Broadcast', () =>
       const general = rooms.find((r) => r.slug === 'general')!;
       const random = rooms.find((r) => r.slug === 'random')!;
 
-      const { token } = await register({
+      const { token, user } = await register({
         username: 'roomswitcher',
         email: 'switcher@example.com',
         password: 'password123',
@@ -268,12 +268,17 @@ describe('Socket.io Auth, Single-Room Lifecycle & room:created Broadcast', () =>
       await waitForConnect(client);
 
       const serverSocket = socketBundle.io.sockets.sockets.get(client.id!)!;
+      const expectedUser = {
+        id: user.id,
+        username: user.username,
+        avatarColor: user.avatarColor,
+      };
 
       const join1 = await emitRoomJoin(client, { roomId: general.id });
       expect(join1).toEqual({
         ok: true,
         roomId: general.id,
-        onlineUsers: [],
+        onlineUsers: [expectedUser],
         typingUsers: [],
       });
       expect(serverSocket.data.currentRoomId).toBe(general.id);
@@ -284,7 +289,7 @@ describe('Socket.io Auth, Single-Room Lifecycle & room:created Broadcast', () =>
       expect(rejoin).toEqual({
         ok: true,
         roomId: general.id,
-        onlineUsers: [],
+        onlineUsers: [expectedUser],
         typingUsers: [],
       });
       expect(serverSocket.data.currentRoomId).toBe(general.id);
@@ -295,7 +300,7 @@ describe('Socket.io Auth, Single-Room Lifecycle & room:created Broadcast', () =>
       expect(join2).toEqual({
         ok: true,
         roomId: random.id,
-        onlineUsers: [],
+        onlineUsers: [expectedUser],
         typingUsers: [],
       });
       expect(serverSocket.data.currentRoomId).toBe(random.id);

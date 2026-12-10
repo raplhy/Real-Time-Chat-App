@@ -1,15 +1,16 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getSocketServer } from '../app';
+import { getPresenceStore, getSocketServer } from '../app';
 import { AppError } from '../lib/AppError';
 import * as roomService from '../services/roomService';
 
 export async function listRooms(
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const rooms = await roomService.listRooms();
+    const presenceStore = getPresenceStore(req.app);
+    const rooms = await roomService.listRooms(presenceStore?.getAllRoomCounts());
     res.status(200).json({ rooms });
   } catch (err) {
     next(err);

@@ -82,6 +82,14 @@ export const socketService = {
     nextSocket.on('room:created', ({ room }) => {
       useChatStore.getState().appendRoom(room);
     });
+
+    nextSocket.on('presence:room_users', ({ roomId, users, count }) => {
+      useChatStore.getState().setRoomPresence(roomId, users, count);
+    });
+
+    nextSocket.on('room:presence_count', ({ roomId, count }) => {
+      useChatStore.getState().setRoomOnlineCount(roomId, count);
+    });
   },
 
   disconnect(): void {
@@ -96,6 +104,9 @@ export const socketService = {
   joinRoom(roomId: string, onAck?: (res: RoomJoinAck) => void): void {
     if (!socket?.connected) return;
     socket.emit('room:join', { roomId }, (res) => {
+      if (res.ok && useChatStore.getState().activeRoomId === res.roomId) {
+        useChatStore.getState().setRoomPresence(res.roomId, res.onlineUsers, res.onlineUsers.length);
+      }
       onAck?.(res);
     });
   },

@@ -12,7 +12,7 @@ async function startServer(): Promise<void> {
   const app = createApp();
   const server = http.createServer(app);
   const sock = createSocketServer(server);
-  attachSocketServer(app, sock.io);
+  attachSocketServer(app, sock.io, sock.presenceStore);
 
   server.listen(env.PORT, () => {
     console.log(`PulseChat server listening on port ${env.PORT} (${env.NODE_ENV})`);
