@@ -1,4 +1,4 @@
-import type { ErrorCode, ErrorEnvelope } from '../types/contracts';
+import type { ErrorCode, ErrorEnvelope, MessageDTO } from '../types/contracts';
 
 export const TOKEN_STORAGE_KEY = 'pulsechat_token';
 
@@ -120,4 +120,37 @@ export async function apiFetch<T>(path: string, opts: ApiFetchOptions = {}): Pro
       notifyColdStart(false);
     }
   }
+}
+
+export interface FetchRoomMessagesParams {
+  limit?: number;
+  beforeCursor?: string;
+  afterCursor?: string;
+  signal?: AbortSignal;
+}
+
+export interface RoomMessagesPage {
+  messages: MessageDTO[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
+export function fetchRoomMessages(
+  roomId: string,
+  params: FetchRoomMessagesParams = {}
+): Promise<RoomMessagesPage> {
+  const search = new URLSearchParams();
+  if (params.limit !== undefined) {
+    search.set('limit', String(params.limit));
+  }
+  if (params.beforeCursor !== undefined) {
+    search.set('beforeCursor', params.beforeCursor);
+  }
+  if (params.afterCursor !== undefined) {
+    search.set('afterCursor', params.afterCursor);
+  }
+  const query = search.toString();
+  const basePath = `/api/rooms/${encodeURIComponent(roomId)}/messages`;
+  const path = query.length > 0 ? `${basePath}?${query}` : basePath;
+  return apiFetch<RoomMessagesPage>(path, { signal: params.signal });
 }

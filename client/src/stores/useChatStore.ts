@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { ApiError, apiFetch } from '../lib/api';
+import { ApiError, apiFetch, fetchRoomMessages } from '../lib/api';
 import { socketService } from '../lib/socketService';
 import type { ClientMessage, MessageDTO, MessageSendAck, RoomDTO } from '../types/contracts';
 import { useAuthStore } from './useAuthStore';
@@ -31,6 +31,8 @@ export interface ChatState {
   fetchRooms: () => Promise<void>;
   createRoom: (input: CreateRoomInput) => Promise<RoomDTO>;
   switchRoom: (roomId: string) => Promise<void>;
+  loadOlderMessages: (roomId: string) => Promise<void>;
+  syncMissedMessages: (roomId: string) => Promise<void>;
   appendRoom: (room: RoomDTO) => void;
   sendMessage: (content: string) => void;
   retryMessage: (roomId: string, clientMessageId: string) => void;
@@ -46,12 +48,6 @@ interface RoomsResponse {
 
 interface RoomResponse {
   room: RoomDTO;
-}
-
-interface MessagesResponse {
-  messages: MessageDTO[];
-  hasMore: boolean;
-  nextCursor: string | null;
 }
 
 const MAX_PERSISTED_MESSAGES = 300;
@@ -104,7 +100,8 @@ function comparePersisted(a: ClientMessage, b: ClientMessage): number {
 function mergeMessages(
   existing: ClientMessage[],
   incoming: ClientMessage[],
-  prevHasMoreOlder: boolean
+  prevHasMoreOlder: boolean,
+  opts?: { maxPersisted?: number | null }
 ): Pick<RoomMessagesState, 'items' | 'oldestCursor' | 'newestCursor' | 'hasMoreOlder'> {
   const persistedById = new Map<string, ClientMessage>();
   const persistedByClientId = new Map<string, string>();
@@ -142,8 +139,10 @@ function mergeMessages(
 
   let persisted = Array.from(persistedById.values()).sort(comparePersisted);
   let hasMoreOlder = prevHasMoreOlder;
-  if (persisted.length > MAX_PERSISTED_MESSAGES) {
-    persisted = persisted.slice(persisted.length - MAX_PERSISTED_MESSAGES);
+  const maxPersisted =
+    opts?.maxPersisted === undefined ? MAX_PERSISTED_MESSAGES : opts.maxPersisted;
+  if (maxPersisted !== null && persisted.length > maxPersisted) {
+    persisted = persisted.slice(persisted.length - maxPersisted);
     hasMoreOlder = true;
   }
 
@@ -230,12 +229,7 @@ export const useChatStore = create<ChatState>((set, get) => {
 
       patchSlice(roomId, { loadingInitial: true, error: null });
       try {
-        const data = await apiFetch<MessagesResponse>(
-          `/api/rooms/${encodeURIComponent(roomId)}/messages`,
-          {
-            signal: controller.signal,
-          }
-        );
+        const data = await fetchRoomMessages(roomId, { signal: controller.signal });
         if (seq !== get().roomSwitchSeq || get().activeRoomId !== roomId) return;
         const existingSlice = get().messagesByRoom[roomId] ?? emptySlice();
         const merged = mergeMessages(
@@ -255,6 +249,101 @@ export const useChatStore = create<ChatState>((set, get) => {
         const message =
           err instanceof ApiError ? err.message : 'Unable to load messages. Please try again.';
         patchSlice(roomId, { loadingInitial: false, error: message });
+      }
+    },
+
+    loadOlderMessages: async (roomId) => {
+      const slice = get().messagesByRoom[roomId];
+      if (!slice || slice.loadingOlder || !slice.hasMoreOlder || !slice.oldestCursor) {
+        return;
+      }
+
+      const epoch = resetEpoch;
+      const seq = get().roomSwitchSeq;
+      const beforeCursor = slice.oldestCursor;
+
+      patchSlice(roomId, { loadingOlder: true });
+      try {
+        const data = await fetchRoomMessages(roomId, { limit: 30, beforeCursor });
+        if (resetEpoch !== epoch || seq !== get().roomSwitchSeq || get().activeRoomId !== roomId) {
+          return;
+        }
+
+        const latestSlice = get().messagesByRoom[roomId] ?? emptySlice();
+        const merged = mergeMessages(latestSlice.items, data.messages.map(toSent), data.hasMore, {
+          maxPersisted: null,
+        });
+        patchSlice(roomId, {
+          ...merged,
+          hasMoreOlder: data.hasMore,
+          loadingOlder: false,
+        });
+      } catch (err) {
+        if (resetEpoch !== epoch || isAbortError(err)) return;
+      } finally {
+        if (resetEpoch === epoch && get().messagesByRoom[roomId]?.loadingOlder) {
+          patchSlice(roomId, { loadingOlder: false });
+        }
+      }
+    },
+
+    syncMissedMessages: async (roomId) => {
+      const epoch = resetEpoch;
+      const seq = get().roomSwitchSeq;
+      const isStale = (): boolean =>
+        resetEpoch !== epoch || seq !== get().roomSwitchSeq || get().activeRoomId !== roomId;
+
+      const initialSlice = get().messagesByRoom[roomId] ?? emptySlice();
+      const persistedItems = initialSlice.items.filter((m) => m.status === 'sent');
+      const afterCursor =
+        persistedItems.length > 0 ? persistedItems[persistedItems.length - 1].cursor : null;
+
+      let needsFullReset = afterCursor === null;
+
+      try {
+        if (afterCursor !== null) {
+          const backfill = await fetchRoomMessages(roomId, { limit: 100, afterCursor });
+          if (isStale()) return;
+
+          if (!backfill.hasMore) {
+            const latestSlice = get().messagesByRoom[roomId] ?? emptySlice();
+            const existingPersistedCount = latestSlice.items.reduce(
+              (count, m) => (m.status === 'sent' ? count + 1 : count),
+              0
+            );
+            const merged = mergeMessages(
+              latestSlice.items,
+              backfill.messages.map(toSent),
+              latestSlice.hasMoreOlder,
+              { maxPersisted: Math.max(MAX_PERSISTED_MESSAGES, existingPersistedCount) }
+            );
+            patchSlice(roomId, {
+              ...merged,
+              error: null,
+              initialized: true,
+            });
+            return;
+          }
+
+          needsFullReset = true;
+        }
+
+        if (needsFullReset) {
+          const fresh = await fetchRoomMessages(roomId, { limit: 30 });
+          if (isStale()) return;
+
+          const latestSlice = get().messagesByRoom[roomId] ?? emptySlice();
+          const localUnsent = latestSlice.items.filter((m) => m.status !== 'sent');
+          const merged = mergeMessages(localUnsent, fresh.messages.map(toSent), fresh.hasMore);
+          patchSlice(roomId, {
+            ...merged,
+            loadingInitial: false,
+            error: null,
+            initialized: true,
+          });
+        }
+      } catch (err) {
+        if (resetEpoch !== epoch || isAbortError(err)) return;
       }
     },
 

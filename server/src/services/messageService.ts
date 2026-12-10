@@ -7,16 +7,62 @@ import { Room } from '../models/Room';
 import type { MessageDTO, PresenceUser } from '../types/contracts';
 import { findRoomOrThrow } from './roomService';
 
-export const getRoomMessagesQuerySchema = z.object({
-  limit: z
-    .string()
-    .regex(/^\d+$/, 'Limit must be an integer between 1 and 100')
-    .transform((v) => Number(v))
-    .refine((n) => Number.isInteger(n) && n >= 1 && n <= 100, {
-      message: 'Limit must be an integer between 1 and 100',
-    })
-    .optional(),
-});
+const ISO_UTC_MS_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+const OBJECT_ID_HEX_RE = /^[a-fA-F0-9]{24}$/;
+const INVALID_CURSOR_MSG = 'Invalid composite cursor format; expected ISO-8601|ObjectId';
+const MESSAGE_PROJECTION =
+  '_id roomId clientMessageId senderId senderSnapshot.username senderSnapshot.avatarColor content createdAt';
+
+export function parseCompositeCursor(cursor: string): { createdAt: Date; id: Types.ObjectId } {
+  const parts = cursor.split('|');
+  if (parts.length !== 2) {
+    throw new AppError(400, 'VALIDATION_ERROR', INVALID_CURSOR_MSG);
+  }
+
+  const [tsPart, idPart] = parts;
+  if (!ISO_UTC_MS_RE.test(tsPart) || !OBJECT_ID_HEX_RE.test(idPart)) {
+    throw new AppError(400, 'VALIDATION_ERROR', INVALID_CURSOR_MSG);
+  }
+
+  const ms = Date.parse(tsPart);
+  if (Number.isNaN(ms)) {
+    throw new AppError(400, 'VALIDATION_ERROR', INVALID_CURSOR_MSG);
+  }
+
+  const createdAt = new Date(ms);
+  if (createdAt.toISOString() !== tsPart) {
+    throw new AppError(400, 'VALIDATION_ERROR', INVALID_CURSOR_MSG);
+  }
+
+  return { createdAt, id: new Types.ObjectId(idPart) };
+}
+
+export const getRoomMessagesQuerySchema = z
+  .object({
+    limit: z
+      .union([
+        z
+          .string()
+          .regex(/^\d+$/, 'Limit must be an integer between 1 and 100')
+          .transform((v) => Number(v)),
+        z.number(),
+      ])
+      .refine((n) => Number.isInteger(n) && n >= 1 && n <= 100, {
+        message: 'Limit must be an integer between 1 and 100',
+      })
+      .optional(),
+    beforeCursor: z.string().min(1, INVALID_CURSOR_MSG).optional(),
+    afterCursor: z.string().min(1, INVALID_CURSOR_MSG).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.beforeCursor !== undefined && val.afterCursor !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['beforeCursor'],
+        message: 'beforeCursor and afterCursor are mutually exclusive',
+      });
+    }
+  });
 
 export type GetRoomMessagesQuery = z.infer<typeof getRoomMessagesQuerySchema>;
 
@@ -71,7 +117,9 @@ export async function getRoomMessages(
   roomId: string,
   opts?: { limit?: number; beforeCursor?: string; afterCursor?: string }
 ): Promise<MessagesPageResult> {
-  await findRoomOrThrow(roomId);
+  if (!OBJECT_ID_HEX_RE.test(roomId)) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Invalid roomId parameter');
+  }
 
   const limit = opts?.limit ?? 30;
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
@@ -80,10 +128,59 @@ export async function getRoomMessages(
     });
   }
 
-  const docs = await Message.find({ roomId: new Types.ObjectId(roomId) })
-    .select(
-      '_id roomId clientMessageId senderId senderSnapshot.username senderSnapshot.avatarColor content createdAt'
-    )
+  if (opts?.beforeCursor !== undefined && opts?.afterCursor !== undefined) {
+    throw new AppError(
+      400,
+      'VALIDATION_ERROR',
+      'beforeCursor and afterCursor are mutually exclusive'
+    );
+  }
+
+  const before = opts?.beforeCursor !== undefined ? parseCompositeCursor(opts.beforeCursor) : null;
+  const after = opts?.afterCursor !== undefined ? parseCompositeCursor(opts.afterCursor) : null;
+
+  await findRoomOrThrow(roomId);
+
+  const roomObjectId = new Types.ObjectId(roomId);
+
+  if (after) {
+    const docs = await Message.find({
+      roomId: roomObjectId,
+      $or: [
+        { createdAt: { $gt: after.createdAt } },
+        { createdAt: after.createdAt, _id: { $gt: after.id } },
+      ],
+    })
+      .select(MESSAGE_PROJECTION)
+      .sort({ createdAt: 1, _id: 1 })
+      .limit(limit + 1)
+      .lean();
+
+    const hasMore = docs.length > limit;
+    const pageDocs = hasMore ? docs.slice(0, limit) : docs;
+    const messages = pageDocs.map((doc) => toMessageDTO(doc));
+    const nextCursor =
+      hasMore && messages.length > 0 ? messages[messages.length - 1].cursor : null;
+
+    return {
+      messages,
+      hasMore,
+      nextCursor,
+    };
+  }
+
+  const filter = before
+    ? {
+        roomId: roomObjectId,
+        $or: [
+          { createdAt: { $lt: before.createdAt } },
+          { createdAt: before.createdAt, _id: { $lt: before.id } },
+        ],
+      }
+    : { roomId: roomObjectId };
+
+  const docs = await Message.find(filter)
+    .select(MESSAGE_PROJECTION)
     .sort({ createdAt: -1, _id: -1 })
     .limit(limit + 1)
     .lean();
