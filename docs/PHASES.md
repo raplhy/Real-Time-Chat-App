@@ -13,13 +13,13 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 ### Current Status Dashboard
 | Field | Current Value |
 | :--- | :--- |
-| **Last Updated** | `2026-12-09` |
+| **Last Updated** | `2026-12-10` |
 | **Documentation Phase** | **Complete** (`6 / 6` locked source docs + `2 / 2` living trackers audited) |
-| **Implementation Progress** | `8 / 15` tasks completed (`53.3%`) |
-| **Active Sprint** | `Sprint 4` — Thu, Dec 10, 2026 *(Not Started; Sprint 3 Complete)* |
-| **Next Executable Task** | **`Task 9`** — `parseCompositeCursor`, full `beforeCursor`/`afterCursor` pagination & `nextCursor` rules, `loadOlderMessages`, `syncMissedMessages`, `MessageList` scroll-anchor preservation + `120px` smart auto-scroll + `"New messages ↓"` pill |
+| **Implementation Progress** | `9 / 15` tasks completed (`60.0%`) |
+| **Active Sprint** | `Sprint 4` — Thu, Dec 10, 2026 *(In Progress — Task 9 Done, Task 10 Next)* |
+| **Next Executable Task** | **`Task 10`** — `PresenceStore` multi-tab deduplication, `presence:room_users` + global `room:presence_count`, `GET /api/rooms` `onlineCount`, `PresencePopover`, `ChatHeader` online pill, `RoomItem` count badge |
 | **Execution Mode** | **Subagent-driven** |
-| **Review Focus Pins Green** | `2 / 5` |
+| **Review Focus Pins Green** | `4 / 5` |
 
 ---
 
@@ -35,7 +35,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | **Task 6** | **Sprint 3**<br>Wed Dec 9, 2026 | `createSocketServer`, `socketAuthMiddleware` (HS256 + `.lean()` DB lookup), single-room `room:join` / `room:leave`, `room:created` broadcast from `POST /api/rooms`, graceful `cleanup()` | `Task 2`, `Task 4` | `server/tests/socket-auth-rooms.test.ts` | No `message:send`, no presence, no typing yet | `Done` | `af6d3b2` | `Pass` | `Pass` |
 | **Task 7** | **Sprint 3**<br>Wed Dec 9, 2026 | `messageService.createMessage` (`E11000` dedupe returning canonical `MessageDTO` + `isDuplicate`), `message:send` handler (`NOT_IN_ROOM`, `Room.lastMessageAt`, conditional `message:new`) | `Task 4`, `Task 6` | `server/tests/realtime-messaging.test.ts` | No presence, no typing, no sliding-window rate limiter yet | `Done` | `cab9193` | `Pass` | `Pass` |
 | **Task 8** | **Sprint 3**<br>Wed Dec 9, 2026 | `useSocketStore`, singleton `socketService` (auto `room:join` on every `connect`, `10_000ms` ack `TIMEOUT`), `MessageComposer`, optimistic `sending`/`sent`/`failed`, offline short-circuit, canonical `(createdAt, id)` late-retry sort, `300`-msg cap | `Task 5`, `Task 7` | `client/src/stores/useChatStore.messaging.test.ts` | No socket in React state/Context; reuse `clientMessageId` on retry; no typing/presence | `Done` | `0894bd3` | `Pass` | `Pass` |
-| **Task 9** | **Sprint 4**<br>Thu Dec 10, 2026 | `parseCompositeCursor`, full `beforeCursor`/`afterCursor` pagination & `nextCursor` rules, `loadOlderMessages`, `syncMissedMessages`, `MessageList` scroll-anchor preservation + `120px` smart auto-scroll + `"New messages ↓"` pill | `Task 7`, `Task 8` | `server/tests/pagination.test.ts`<br>`client/src/stores/useChatStore.sync.test.ts` | Never use MongoDB `.skip()`; no typing indicators yet | `Pending` | `—` | `—` | `—` |
+| **Task 9** | **Sprint 4**<br>Thu Dec 10, 2026 | `parseCompositeCursor`, full `beforeCursor`/`afterCursor` pagination & `nextCursor` rules, `loadOlderMessages`, `syncMissedMessages`, `MessageList` scroll-anchor preservation + `120px` smart auto-scroll + `"New messages ↓"` pill | `Task 7`, `Task 8` | `server/tests/pagination.test.ts`<br>`client/src/stores/useChatStore.sync.test.ts`<br>`client/src/components/chat/MessageList.test.tsx` | Never use MongoDB `.skip()`; no typing indicators yet | `Done` | `28b15f8` | `Pass` | `Pass` |
 | **Task 10** | **Sprint 4**<br>Thu Dec 10, 2026 | `PresenceStore` multi-tab deduplication, `presence:room_users` + global `room:presence_count`, `GET /api/rooms` `onlineCount`, `PresencePopover`, `ChatHeader` online pill, `RoomItem` count badge | `Task 6`, `Task 8` | `server/tests/presence.test.ts` | Never re-fetch `GET /api/rooms` on presence events; no typing indicators yet | `Pending` | `—` | `—` | `—` |
 | **Task 11** | **Sprint 5**<br>Fri Dec 11, 2026 | Server `TypingStore` (`4000ms` TTL + per-socket `clearSocket` + `clearAll()`), `typing:start`/`typing:stop`/auto-clear, isolated `TypingIndicator` (`h-6`), `MessageComposer` `1500ms`/`2000ms` throttle/debounce, `formatTypingBanner` | `Task 10` | `server/tests/typing.test.ts`<br>`client/src/lib/formatters.test.ts` | Canonical `typingUsers[]` snapshots only (no deltas); never lift typing state into `ChatPage` | `Pending` | `—` | `—` | `—` |
 | **Task 12** | **Sprint 5**<br>Fri Dec 11, 2026 | `ConnectionBanner` (`>3000ms` cold start, reconnecting, `2000ms` `"Back online"` flash), reconnect `GET /api/rooms` + `syncMissedMessages`, `AUTH_EXPIRED`/`AUTH_INVALID` reconnect halt, unified `switchRoom` re-entry backfill, `room:join` ack recovery (`RATE_LIMITED` `1000ms` single retry, `NOT_FOUND` `#general` fallback) | `Task 9`, `Task 11` | `client/src/stores/useChatStore.reconnect.test.ts` | Never loop reconnect on `AUTH_EXPIRED`/`AUTH_INVALID`; preserve local `failed`/`sending` bubbles across `>100` reset | `Pending` | `—` | `—` | `—` |
@@ -66,7 +66,7 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 
 ### Sprint 4 — Thu, Dec 10, 2026 (`Tasks 9–10`)
 - [ ] `pagination.test.ts`, `useChatStore.sync.test.ts`, and `presence.test.ts` pass; both `typecheck` gates green.
-- [ ] `beforeCursor` upward paging preserves scroll anchor with zero duplicates; live messages while scrolled up (`>120px`) show `"New messages ↓"`.
+- [x] `beforeCursor` upward paging preserves scroll anchor with zero duplicates; live messages while scrolled up (`>120px`) show `"New messages ↓"`.
 - [ ] Multi-tab same-user presence deduplicates (`2` tabs = count `1`); sidebar `onlineCount` updates live via `room:presence_count`.
 
 ### Sprint 5 — Fri, Dec 11, 2026 (`Tasks 11–12`)
@@ -107,9 +107,9 @@ Living execution ledger tracking all **7 daily sprints** and **15 sequential TDD
 | # | Mandatory Edge Case | Owning Tasks | Owning Test Files | Expected Behavior | Status |
 | :-: | :--- | :--- | :--- | :--- | :---: |
 | **1** | Control-character / whitespace-only payloads (`"\u0000\u0007  \n\t"`) | `Task 4`, `Task 7` | `server/tests/rooms.test.ts`<br>`server/tests/realtime-messaging.test.ts` | Rejected with `VALIDATION_ERROR` (`400` REST / Socket ack) after `sanitizeText` + trim; zero invisible records saved | `Verified` — REST half in `server/tests/rooms.test.ts` (Task 4) and Socket `message:send` half in `server/tests/realtime-messaging.test.ts` (Task 7) |
-| **2** | Malformed composite cursors, dual `beforeCursor`+`afterCursor`, or invalid `ObjectId` params | `Task 4`, `Task 9` | `server/tests/rooms.test.ts`<br>`server/tests/pagination.test.ts` | Returns `400 VALIDATION_ERROR` cleanly; never throws `500 CastError` | `Partial` — `roomId` ObjectId half verified in Task 4 (`server/tests/rooms.test.ts`); overall stays partial until composite cursor validation is verified in Task 9 |
+| **2** | Malformed composite cursors, dual `beforeCursor`+`afterCursor`, or invalid `ObjectId` params | `Task 4`, `Task 9` | `server/tests/rooms.test.ts`<br>`server/tests/pagination.test.ts` | Returns `400 VALIDATION_ERROR` cleanly; never throws `500 CastError` | `Verified` — `roomId` ObjectId half in `server/tests/rooms.test.ts` (Task 4) and malformed/dual composite cursors, 12-char non-hex IDs, and out-of-range limits in `server/tests/pagination.test.ts` (Task 9) |
 | **3** | Valid, unexpired JWT belonging to a deleted user | `Task 2`, `Task 6` | `server/tests/auth.test.ts`<br>`server/tests/socket-auth-rooms.test.ts` | Rejected with `401 AUTH_INVALID` on `GET /api/auth/me` and `AUTH_INVALID` on Socket handshake | `Verified` — REST half in `server/tests/auth.test.ts` (Task 2) and Socket handshake half in `server/tests/socket-auth-rooms.test.ts` (Task 6) |
-| **4** | Same-millisecond `createdAt` tie across a pagination boundary | `Task 9` | `server/tests/pagination.test.ts` | Composite `(createdAt, _id)` tie-break returns every message once with zero skips or duplicates across `beforeCursor` & `afterCursor` | `Pending` |
+| **4** | Same-millisecond `createdAt` tie across a pagination boundary | `Task 9` | `server/tests/pagination.test.ts` | Composite `(createdAt, _id)` tie-break returns every message once with zero skips or duplicates across `beforeCursor` & `afterCursor` | `Verified` — 35-message identical-millisecond `(createdAt, _id)` boundary tie-break across `beforeCursor` & `afterCursor` in `server/tests/pagination.test.ts` (Task 9) |
 | **5** | Multi-tab same-user typing tab close (Tab 1 types & closes while Tab 2 stays open) | `Task 11` | `server/tests/typing.test.ts` | `typingStore.clearSocket` clears typing immediately on Tab 1 disconnect while `presenceStore` keeps user online via Tab 2 | `Pending` |
 
 ---
