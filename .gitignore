@@ -56,3 +56,5 @@ __pycache__/
 
 .agent/
 .agents/
+# Graphify local knowledge graph
+graphify-out/
